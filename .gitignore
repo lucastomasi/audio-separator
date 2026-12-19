@@ -1,6 +1,7 @@
 gpu_secrets.json
 .venv/
 .venv-vc/
+.venv-ace/
 __pycache__/
 *.pyc
 .DS_Store
@@ -29,6 +30,9 @@ third_party/*
 !third_party/vc/**
 third_party/vc/**/__pycache__/
 third_party/vc/**/*.pyc
+!third_party/ace/
+!third_party/ace/*.py
+song_output/
 **/pytorch_model.bin
 library/train_data/
 library/train_runs/

@@ -1,0 +1,31 @@
+# Isolated song-generation venv (ACE-Step 1.5, CPU only). Python 3.12.
+# Kept apart from the app venv (gradio 6.20 / hub>=1.2) and from .venv-vc
+# (transformers 4.53.3). ACE-Step itself is installed with --no-deps by
+# scripts/ensure_ace_venv.sh, because its pyproject only targets CUDA and
+# Apple Silicon wheels.
+#
+# Intel Mac: PyTorch has no x86_64 macOS wheel after 2.2.2, so every pin below
+# is the newest version that still imports and runs ACE-Step on torch 2.2.2:
+#   - transformers 4.57.6 (4.53.x lacks DynamicCache.layers used by the DiT)
+#   - diffusers 0.35.2 (0.36+ touches torch.xpu at import)
+#   - vector-quantize-pytorch 1.25.2 (1.27.x needs torch>=2.4)
+#   - setuptools<72 (pytorch_wavelets imports pkg_resources)
+torch==2.2.2
+torchaudio==2.2.2
+numpy>=1.26,<2
+transformers==4.57.6
+tokenizers==0.22.2
+huggingface-hub==0.36.0
+diffusers==0.35.2
+accelerate==1.12.0
+safetensors==0.7.0
+einops==0.8.2
+vector-quantize-pytorch==1.25.2
+pytorch-wavelets==1.3.0
+PyWavelets==1.9.0
+setuptools<72
+loguru
+soundfile
+scipy
+diskcache
+toml

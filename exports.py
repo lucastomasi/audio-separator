@@ -7,7 +7,7 @@ import subprocess
 from app_env import data_dir, package_dir
 
 _ROLE_SUFFIXES = frozenset(
-    {"voz", "instrumental", "unir", "rvc", "video", "acordes"}
+    {"voz", "instrumental", "unir", "rvc", "video", "acordes", "cancion"}
 )
 _UNSAFE_NAME = re.compile(r"[^\w\s.-]+", flags=re.UNICODE)
 _SPACE_RUN = re.compile(r"[\s_]+")
@@ -88,6 +88,7 @@ def _export_roots():
         os.path.join(home, "clean_song_output"),
         os.path.join(home, "remix_output"),
         os.path.join(home, "rvc_output"),
+        os.path.join(home, "song_output"),
         os.path.join(home, "downloads"),
         os.path.join(home, "Voces"),
         os.path.join(pkg, "remix_output"),

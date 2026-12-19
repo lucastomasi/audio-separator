@@ -81,6 +81,16 @@ from app_jobs import (
     _install_status_line,
 )
 
+from song_jobs import (
+    GEN_LABEL,
+    INSTALL_LABEL,
+    LANGUAGES as SONG_LANGUAGES,
+    install_song_job,
+    lock_song_button,
+    lock_song_install_button,
+    song_job,
+)
+
 APP_THEME = gr.themes.Soft(
     primary_hue="blue",
     secondary_hue="slate",
@@ -576,6 +586,63 @@ def get_gui():
                         "Mostrar en Finder", variant="secondary"
                     )
 
+            with gr.Tab("Generar canción", id="generar"):
+                with gr.Group(elem_classes=["step"]):
+                    gr.Markdown("Generar canción", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        "Crea una canción nueva a partir de una descripción, en este Mac, "
+                        "con ACE-Step 1.5 en CPU. Tarda varios minutos y usa mucha memoria "
+                        "(16 GB recomendados). La primera vez pulsá Instalar generador en "
+                        "Ajustes > Instalación.",
+                        elem_classes=["hint"],
+                    )
+                    song_caption = gr.Textbox(
+                        label="Descripción (estilo, instrumentos, voz, ánimo)",
+                        placeholder="rock alternativo, guitarras distorsionadas, voz femenina, enérgico",
+                        lines=2,
+                        max_lines=4,
+                    )
+                    song_lyrics = gr.Textbox(
+                        label="Letra (opcional)",
+                        placeholder="[verse]\n...\n[chorus]\n...",
+                        lines=6,
+                        max_lines=16,
+                    )
+                    with gr.Row():
+                        song_instrumental = gr.Checkbox(
+                            label="Instrumental (sin voz)", value=False
+                        )
+                        song_duration = gr.Slider(
+                            10,
+                            120,
+                            value=30,
+                            step=5,
+                            label="Duración (segundos)",
+                        )
+                    with gr.Accordion("Opciones avanzadas", open=False):
+                        with gr.Row():
+                            song_bpm = gr.Number(
+                                label="BPM (0 = automático)", value=0, precision=0
+                            )
+                            song_seed = gr.Number(
+                                label="Semilla (-1 = al azar)", value=-1, precision=0
+                            )
+                            song_language = gr.Dropdown(
+                                label="Idioma de la voz",
+                                choices=SONG_LANGUAGES,
+                                value="unknown",
+                            )
+                    song_btn = gr.Button(
+                        GEN_LABEL,
+                        variant="primary",
+                        elem_id="song-btn",
+                    )
+                    song_audio = out_audio("Canción")
+                    song_file = out_file("Canción en Descargas")
+                    open_song_btn = gr.Button(
+                        "Mostrar en Finder", variant="secondary"
+                    )
+
             with gr.Tab("Entrenar", id="entrenar"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Entrenar", elem_classes=["panel-title"])
@@ -652,6 +719,24 @@ def get_gui():
                                 lines=3,
                                 max_lines=6,
                                 placeholder="Acá se ve qué está bajando.",
+                            )
+                        with gr.Group(elem_classes=["step"]):
+                            gr.Markdown("Generador de canciones", elem_classes=["panel-title"])
+                            gr.Markdown(
+                                "Una vez, con internet: motor ACE-Step 1.5 y sus modelos "
+                                "(varios GB). Después Generar canción funciona sin internet.",
+                                elem_classes=["hint"],
+                            )
+                            song_install_btn = gr.Button(
+                                INSTALL_LABEL,
+                                variant="secondary",
+                                elem_id="song-install-btn",
+                            )
+                            song_install_log = gr.Textbox(
+                                label="Registro del generador",
+                                interactive=False,
+                                lines=3,
+                                max_lines=6,
                             )
                     with gr.Tab("Biblioteca"):
                         with gr.Group(elem_classes=["step"]):
@@ -950,6 +1035,37 @@ def get_gui():
                 rvc_btn,
                 chords_btn,
             ],
+        )
+        song_btn.click(
+            lock_song_button,
+            outputs=[song_btn, status],
+        ).then(
+            song_job,
+            inputs=[
+                song_caption,
+                song_lyrics,
+                song_instrumental,
+                song_duration,
+                song_bpm,
+                song_seed,
+                song_language,
+            ],
+            outputs=[song_audio, song_file, status, song_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        song_install_btn.click(
+            lock_song_install_button,
+            outputs=[song_install_btn, status],
+        ).then(
+            install_song_job,
+            outputs=[status, song_install_log, song_install_btn, song_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        open_song_btn.click(
+            _open_folder,
+            outputs=[status],
         )
         chords_btn.click(
             lock_chords_button,

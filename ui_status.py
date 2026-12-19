@@ -21,6 +21,8 @@ RUN_REMIX = "Uniendo voz e instrumental…"
 RUN_REMUX = "Pegando audio al video…"
 RUN_CLIP = "Recortando audio…"
 RUN_CHORDS = "Estimando acordes… puede tardar un minuto en Intel. No cierres la ventana."
+RUN_SONG = "Generando canción… en CPU tarda varios minutos. No cierres la ventana."
+RUN_INSTALL_SONG = "Instalando el generador… baja varios GB, puede tardar."
 READY = "Audio listo. Elegí qué extraer y pulsá Separar."
 
 KIND_IDLE = "idle"
@@ -36,6 +38,8 @@ MSG_REMUX = "No se pudo pegar el audio al video."
 MSG_COVER = "No se pudo generar la portada."
 MSG_INSTALL = "Falló la descarga. Pulsá Completar instalación de nuevo."
 MSG_CHORDS = "No se pudieron estimar los acordes."
+MSG_SONG = "No se pudo generar la canción."
+MSG_INSTALL_SONG = "Falló la instalación del generador. Pulsá Instalar generador de nuevo."
 
 
 def log_file() -> str:
