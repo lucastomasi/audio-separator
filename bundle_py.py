@@ -10,6 +10,8 @@ BUNDLE_PY = (
     "rvc_train.py",
     "rvc_api.py",
     "vc_runner.py",
+    "ace_runner.py",
+    "song_jobs.py",
     "library.py",
     "exports.py",
     "remix.py",
