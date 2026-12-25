@@ -35,9 +35,12 @@ from ui_status import (
     MSG_CHORDS,
     MSG_LYRIC,
     MSG_TTS_INSTALL,
+    MSG_UPDATE,
     RUN_CHORDS,
     RUN_LYRIC,
     RUN_TTS_INSTALL,
+    RUN_UPDATE_APPLY,
+    RUN_UPDATE_CHECK,
     RUN_CLIP,
     RUN_CONVERT,
     RUN_INSTALL,
@@ -1267,4 +1270,102 @@ def lyric_job(
         return _keep(), _keep(), _keep(), _err("lyric_job", error, MSG_LYRIC), unlock
     finally:
         occupancy.release(occupancy.HOLD_LYRIC)
+
+
+def update_version_text():
+    try:
+        from app_updater import current_version_text
+
+        return current_version_text()
+    except Exception:
+        return "Versión instalada: desconocida."
+
+
+def update_detail_idle():
+    return "Pulsá Buscar actualizaciones para ver si hay una versión nueva."
+
+
+def lock_check_updates_button():
+    return (
+        gr.update(interactive=False, value="Buscando…"),
+        status_update(KIND_RUN, RUN_UPDATE_CHECK),
+    )
+
+
+def unlock_check_updates_button():
+    return gr.update(interactive=True, value="Buscar actualizaciones")
+
+
+def lock_apply_update_button():
+    return (
+        gr.update(interactive=False, value="Actualizando…"),
+        status_update(KIND_RUN, RUN_UPDATE_APPLY),
+    )
+
+
+def unlock_apply_update_button():
+    return gr.update(interactive=True, value="Actualizar app")
+
+
+def _update_detail(result):
+    lines = [result.get("message") or ""]
+    summary = (result.get("summary") or "").strip()
+    date = (result.get("date") or "").strip()
+    remote = (result.get("remote") or "").strip()
+    if result.get("available") and summary:
+        lines.append(f"Novedad: {summary}")
+    if date:
+        lines.append(f"Fecha: {date}")
+    if remote:
+        lines.append(f"Remoto: {remote[:7]}")
+    if result.get("needs_restart"):
+        lines.append("Cerrá y volvé a abrir la app para aplicar los cambios.")
+    return "\n".join(line for line in lines if line)
+
+
+def check_updates_job():
+    unlock = unlock_check_updates_button()
+    try:
+        from app_updater import check_for_updates
+
+        result = check_for_updates()
+        kind = KIND_OK if result.get("ok") else KIND_ERROR
+        return (
+            status_update(kind, result.get("message") or MSG_UPDATE),
+            update_version_text(),
+            _update_detail(result),
+            unlock,
+            gr.update(interactive=True, value="Actualizar app"),
+        )
+    except Exception as error:
+        return (
+            _err("check_updates_job", error, MSG_UPDATE),
+            update_version_text(),
+            MSG_UPDATE,
+            unlock,
+            gr.update(interactive=True, value="Actualizar app"),
+        )
+
+
+def apply_update_job():
+    unlock = unlock_apply_update_button()
+    try:
+        from app_updater import apply_update
+
+        result = apply_update()
+        kind = KIND_OK if result.get("ok") else KIND_ERROR
+        apply_on = not bool(result.get("ok"))
+        return (
+            status_update(kind, result.get("message") or MSG_UPDATE),
+            update_version_text(),
+            _update_detail(result),
+            gr.update(interactive=apply_on, value="Actualizar app"),
+        )
+    except Exception as error:
+        return (
+            _err("apply_update_job", error, MSG_UPDATE),
+            update_version_text(),
+            MSG_UPDATE,
+            unlock,
+        )
 

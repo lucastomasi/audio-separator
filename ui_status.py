@@ -23,6 +23,8 @@ RUN_CLIP = "Recortando audio…"
 RUN_CHORDS = "Estimando acordes… puede tardar un minuto en Intel. No cierres la ventana."
 RUN_LYRIC = "Cambiando la letra… puede tardar varios minutos en Intel. No cierres la ventana."
 RUN_TTS_INSTALL = "Instalando voces TTS… solo baja lo que falte."
+RUN_UPDATE_CHECK = "Buscando actualizaciones…"
+RUN_UPDATE_APPLY = "Actualizando la app… no cierres la ventana."
 READY = "Audio listo. Elegí qué extraer y pulsá Separar."
 
 KIND_IDLE = "idle"
@@ -40,6 +42,7 @@ MSG_INSTALL = "Falló la descarga. Pulsá Completar instalación de nuevo."
 MSG_CHORDS = "No se pudieron estimar los acordes."
 MSG_LYRIC = "No se pudo cambiar la letra."
 MSG_TTS_INSTALL = "Falló la instalación de voces TTS."
+MSG_UPDATE = "No se pudo actualizar la app."
 
 
 def log_file() -> str:

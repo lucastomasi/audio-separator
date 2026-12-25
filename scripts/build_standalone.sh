@@ -108,6 +108,9 @@ cp -f "$ROOT/convert_rvc.sh" "$APPDIR/convert_rvc.sh"
 cp -f "$ROOT/requirements-macos.txt" "$APPDIR/requirements-macos.txt"
 [[ -f "$ROOT/test.mp3" ]] && cp -f "$ROOT/test.mp3" "$APPDIR/test.mp3"
 chmod +x "$APPDIR/convert_rvc.sh"
+if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
+  git -C "$ROOT" rev-parse HEAD > "$APPDIR/.installed_commit"
+fi
 # UVR onnx models used for separate
 if [[ -d "$ROOT/mdx_models" ]]; then
   rsync -aL --delete --exclude '__pycache__' "$ROOT/mdx_models/" "$APPDIR/mdx_models/"

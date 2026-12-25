@@ -5,6 +5,7 @@ BUNDLE_PY = (
     "app_env.py",
     "app_security.py",
     "app_jobs.py",
+    "app_updater.py",
     "desktop.py",
     "rvc_engine.py",
     "rvc_train.py",

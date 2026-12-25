@@ -516,7 +516,9 @@ div.progress-bar {
 }
 
 #install-btn,
-#tts-install-btn {
+#tts-install-btn,
+#check-updates-btn,
+#apply-update-btn {
   min-height: var(--as-control-h) !important;
   border-radius: var(--as-radius-sm) !important;
   font-weight: 600 !important;

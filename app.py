@@ -81,6 +81,12 @@ from app_jobs import (
     lock_tts_install_button,
     install_tts_job,
     tts_status_text,
+    update_version_text,
+    update_detail_idle,
+    lock_check_updates_button,
+    check_updates_job,
+    lock_apply_update_button,
+    apply_update_job,
     _gradio_path,
     _install_status_line,
 )
@@ -1019,6 +1025,51 @@ def get_gui():
                                 load_support_btn = gr.Button(
                                     "Cargar pesos de soporte", variant="secondary"
                                 )
+                    with gr.Tab("Actualizaciones"):
+                        with gr.Group(elem_classes=["step"]):
+                            gr.Markdown("Actualizaciones", elem_classes=["panel-title"])
+                            with gr.Row(
+                                elem_classes=["desk-split"], equal_height=False
+                            ):
+                                with gr.Column(
+                                    scale=1,
+                                    min_width=280,
+                                    elem_classes=["desk-pane"],
+                                ):
+                                    gr.Markdown(
+                                        "Buscá si hay una versión nueva y actualizá "
+                                        "con un clic. Los modelos y tus archivos no se tocan.",
+                                        elem_classes=["hint"],
+                                    )
+                                    update_version = gr.Markdown(
+                                        update_version_text(),
+                                        elem_id="update-version",
+                                    )
+                                    with gr.Row(elem_classes=["action-row"]):
+                                        check_updates_btn = gr.Button(
+                                            "Buscar actualizaciones",
+                                            variant="secondary",
+                                            elem_id="check-updates-btn",
+                                        )
+                                        apply_update_btn = gr.Button(
+                                            "Actualizar app",
+                                            variant="primary",
+                                            elem_id="apply-update-btn",
+                                        )
+                                with gr.Column(
+                                    scale=1,
+                                    min_width=280,
+                                    elem_classes=["desk-pane"],
+                                ):
+                                    update_detail = gr.Markdown(
+                                        update_detail_idle(),
+                                        elem_id="update-detail",
+                                    )
+                                    gr.Markdown(
+                                        "Cuando termine, cerrá y volvé a abrir la app "
+                                        "para aplicar los cambios.",
+                                        elem_classes=["hint"],
+                                    )
 
         install_lock = install_btn.click(
             lock_install_button,
@@ -1478,6 +1529,37 @@ def get_gui():
             tts_status_text,
             outputs=[lyric_tts_status],
             show_progress="hidden",
+        )
+        check_updates_lock = check_updates_btn.click(
+            lock_check_updates_button,
+            outputs=[check_updates_btn, status],
+        )
+        check_updates_lock.then(
+            check_updates_job,
+            outputs=[
+                status,
+                update_version,
+                update_detail,
+                check_updates_btn,
+                apply_update_btn,
+            ],
+            show_progress="minimal",
+            concurrency_limit=1,
+        )
+        apply_update_lock = apply_update_btn.click(
+            lock_apply_update_button,
+            outputs=[apply_update_btn, status],
+        )
+        apply_update_lock.then(
+            apply_update_job,
+            outputs=[
+                status,
+                update_version,
+                update_detail,
+                apply_update_btn,
+            ],
+            show_progress="full",
+            concurrency_limit=1,
         )
         lyric_lock = lyric_btn.click(
             lock_lyric_button,
