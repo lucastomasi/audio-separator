@@ -6,6 +6,9 @@ from unittest import mock
 from youtube_lib import (
     clip_audio,
     download_audio,
+    download_media,
+    download_video,
+    ensure_quicktime_mp4,
     extract_audio_from_media,
     extract_youtube_id,
     ffmpeg_binary,
@@ -13,6 +16,7 @@ from youtube_lib import (
     parse_seconds,
     probe_youtube,
     ydl_options,
+    ydl_video_options,
 )
 
 
@@ -267,6 +271,254 @@ class DownloadAudioTests(unittest.TestCase):
         self.assertTrue(opts["noplaylist"])
         self.assertEqual(opts["postprocessors"][0]["preferredcodec"], "wav")
         self.assertEqual(opts.get("concurrent_fragment_downloads"), 4)
+
+
+def _write_tiny_mp4(path, *, video_codec="libx264", audio_codec="aac"):
+    ffmpeg = ffmpeg_binary() or "ffmpeg"
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=64x64:d=0.2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:d=0.2",
+        "-c:v",
+        video_codec,
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        audio_codec,
+        "-shortest",
+        path,
+    ]
+    import subprocess
+
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0 or not os.path.isfile(path):
+        raise unittest.SkipTest("ffmpeg no pudo crear el MP4 de prueba")
+    return path
+
+
+class DownloadVideoTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_video_options_prefer_mp4_and_merge(self):
+        opts = ydl_video_options(self.dir)
+        self.assertIn("bv*", opts["format"])
+        self.assertIn("mp4", opts["format"])
+        self.assertEqual(opts["merge_output_format"], "mp4")
+        self.assertTrue(opts["noplaylist"])
+
+    def test_download_video_writes_playable_mp4(self):
+        video_id = "abcdefghijk"
+        source = os.path.join(self.dir, "source.mp4")
+        _write_tiny_mp4(source)
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=True):
+                dest = os.path.join(self.dir, f"{video_id}.mp4")
+                with open(source, "rb") as src, open(dest, "wb") as out:
+                    out.write(src.read())
+                return {"id": video_id, "ext": "mp4"}
+
+        FakeYDL.dir = self.dir
+        with mock.patch("yt_dlp.YoutubeDL", FakeYDL):
+            path, reused = download_video(
+                "https://youtu.be/abcdefghijk", directory=self.dir
+            )
+        self.assertFalse(reused)
+        self.assertTrue(path.endswith(".mp4"))
+        self.assertTrue(os.path.isfile(path))
+        self.assertGreater(os.path.getsize(path), 0)
+
+    def test_download_video_error_is_spanish(self):
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=True):
+                raise RuntimeError("ffmpeg not found")
+
+        with mock.patch("yt_dlp.YoutubeDL", FakeYDL):
+            with self.assertRaises(ValueError) as ctx:
+                download_video("https://youtu.be/abcdefghijk", directory=self.dir)
+        text = str(ctx.exception).lower()
+        self.assertTrue("ffmpeg" in text or "video" in text)
+        self.assertNotIn("traceback", text)
+
+    def test_ensure_quicktime_transcodes_incompatible_video(self):
+        src = os.path.join(self.dir, "clip.mp4")
+        dest = os.path.join(self.dir, "ready.mp4")
+        try:
+            _write_tiny_mp4(src, video_codec="mpeg4", audio_codec="aac")
+        except unittest.SkipTest:
+            raise
+        out = ensure_quicktime_mp4(src, dest)
+        self.assertEqual(out, os.path.abspath(dest))
+        self.assertTrue(os.path.isfile(dest))
+        self.assertGreater(os.path.getsize(dest), 0)
+
+    def test_download_media_with_video_does_not_swallow_errors(self):
+        wav = os.path.join(self.dir, "abcdefghijk.wav")
+        with open(wav, "wb") as handle:
+            handle.write(b"RIFF" + b"\x00" * 12 + b"WAVEfmt ")
+        with mock.patch(
+            "youtube_lib.download_video",
+            side_effect=ValueError("No se pudo descargar el video de YouTube."),
+        ):
+            with self.assertRaises(ValueError) as ctx:
+                download_media(
+                    "https://youtu.be/abcdefghijk",
+                    with_video=True,
+                    directory=self.dir,
+                )
+        self.assertIn("video", str(ctx.exception).lower())
+
+
+class YoutubeExportJobTests(unittest.TestCase):
+    def test_audio_downloader_exports_titled_files_and_visible_path(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        downloads = os.path.join(tmp.name, "downloads")
+        exports_root = os.path.join(tmp.name, "Audio Separator")
+        os.makedirs(downloads)
+        os.makedirs(exports_root)
+        wav = os.path.join(downloads, "abcdefghijk.wav")
+        mp4 = os.path.join(downloads, "abcdefghijk.mp4")
+        with open(wav, "wb") as handle:
+            handle.write(b"RIFF")
+        with open(mp4, "wb") as handle:
+            handle.write(b"mp4-bytes")
+
+        import app_jobs
+        import exports
+
+        with mock.patch.object(exports, "exports_dir", return_value=exports_root):
+            with mock.patch.object(
+                exports, "_export_roots", return_value=[downloads, exports_root]
+            ):
+                with mock.patch(
+                    "youtube_lib.probe_youtube",
+                    return_value={
+                        "channel": "Canal",
+                        "title": "Mi Cancion",
+                        "id": "abcdefghijk",
+                        "note": None,
+                    },
+                ):
+                    with mock.patch(
+                        "youtube_lib.download_media",
+                        return_value=(wav, None, False, None),
+                    ):
+                        with mock.patch(
+                            "youtube_lib.download_video",
+                            return_value=(mp4, False),
+                        ):
+                            with mock.patch("library.set_session_meta"):
+                                result = app_jobs.audio_downloader(
+                                    "https://youtu.be/abcdefghijk",
+                                    with_video=True,
+                                )
+        audio_out, video_out, _run, status, _btn, _chords, hint, files = result
+        song_dir = os.path.join(exports_root, "Mi-Cancion")
+        self.assertTrue(os.path.isdir(song_dir))
+        self.assertTrue(os.path.realpath(audio_out).startswith(os.path.realpath(song_dir)))
+        self.assertTrue(str(video_out).endswith(".mp4"))
+        self.assertTrue(os.path.basename(audio_out).startswith("Mi-Cancion"))
+        self.assertTrue(os.path.basename(video_out).startswith("Mi-Cancion"))
+        text = status["value"] if isinstance(status, dict) else str(status)
+        self.assertIn("Guardado en", text)
+        self.assertIn("Mi-Cancion", hint)
+        self.assertTrue(files)
+        self.assertIn("Mi-Cancion.mp4", " ".join(os.path.basename(p) for p in files))
+
+    def test_audio_downloader_video_error_keeps_audio_and_explains(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        wav = os.path.join(tmp.name, "abcdefghijk.wav")
+        with open(wav, "wb") as handle:
+            handle.write(b"RIFF")
+        import app_jobs
+
+        with mock.patch(
+            "youtube_lib.probe_youtube",
+            return_value={
+                "channel": "Canal",
+                "title": "Tema",
+                "id": "abcdefghijk",
+                "note": None,
+            },
+        ):
+            with mock.patch(
+                "youtube_lib.download_media",
+                return_value=(wav, None, False, None),
+            ):
+                with mock.patch(
+                    "youtube_lib.download_video",
+                    side_effect=ValueError(
+                        "ffmpeg no pudo armar el MP4 del video."
+                    ),
+                ):
+                    with mock.patch(
+                        "app_jobs.export_youtube_files",
+                        return_value=(tmp.name, [wav], wav, None),
+                    ):
+                        with mock.patch("library.set_session_meta"):
+                            result = app_jobs.audio_downloader(
+                                "https://youtu.be/abcdefghijk",
+                                with_video=True,
+                            )
+        self.assertEqual(result[0], wav)
+        self.assertIsNone(result[1])
+        status = result[3]
+        text = status["value"] if isinstance(status, dict) else str(status)
+        self.assertIn("ffmpeg no pudo armar el MP4 del video.", text)
+        self.assertIn("is-error", status.get("elem_classes") or [])
+
+    def test_on_audio_ready_keeps_status_when_song_is_unchanged(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        wav = os.path.join(tmp.name, "tema.wav")
+        with open(wav, "wb") as handle:
+            handle.write(b"RIFF")
+        import app_jobs
+
+        with mock.patch(
+            "library.get_session_meta",
+            return_value={"last_audio_path": wav},
+        ):
+            path, _run, status, _chords, video, remux = app_jobs.on_audio_ready(wav)
+        self.assertIsInstance(path, dict)
+        self.assertIsInstance(status, dict)
+        self.assertNotEqual(status.get("value"), "Audio listo. Elegí qué extraer y pulsá Separar.")
+        self.assertIsInstance(video, dict)
+        self.assertIsInstance(remux, dict)
 
 
 if __name__ == "__main__":

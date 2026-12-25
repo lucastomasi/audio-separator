@@ -48,6 +48,20 @@ def _youtube_error_blob(exc):
     return " ".join(parts).lower()
 
 
+def _short_failure_detail(exc):
+    text = " ".join(str(exc or "").split())
+    if not text:
+        return ""
+    lowered = text.lower()
+    if "traceback" in lowered or 'file "' in lowered:
+        return ""
+    if len(text) > 140:
+        text = text[:137] + "…"
+    if text.startswith("/") or " /" in f" {text}":
+        return ""
+    return text
+
+
 def raise_youtube_failure(exc, fallback):
     blob = _youtube_error_blob(exc)
     if "not a bot" in blob or "sign in to confirm" in blob:
@@ -55,6 +69,14 @@ def raise_youtube_failure(exc, fallback):
             "YouTube pidió iniciar sesión para confirmar que no sos un bot. "
             "Actualizá yt-dlp o reintentá más tarde."
         ) from exc
+    if "ffmpeg" in blob and ("not found" in blob or "no such file" in blob):
+        raise ValueError(
+            "No encuentro ffmpeg para unir o convertir el video. "
+            "Reinstalá la app o Completar instalación."
+        ) from exc
+    detail = _short_failure_detail(exc)
+    if detail and detail.lower() not in fallback.lower():
+        raise ValueError(f"{fallback} {detail}") from exc
     raise ValueError(fallback) from exc
 
 
@@ -145,7 +167,31 @@ def existing_video(video_id, directory=None):
         candidate = os.path.join(directory, f"{video_id}.{ext}")
         if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
             return os.path.abspath(candidate)
-    return None
+    if not os.path.isdir(directory):
+        return None
+    prefix = f"{video_id}."
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    found = []
+    for name in names:
+        lower = name.lower()
+        if not lower.startswith(prefix.lower()):
+            continue
+        if re.search(r"\.f\d+\.", lower):
+            continue
+        if lower.endswith((".part", ".ytdl", ".temp", ".tmp")):
+            continue
+        if not lower.endswith(tuple("." + ext for ext in VIDEO_EXTS)):
+            continue
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+            found.append(os.path.abspath(candidate))
+    if not found:
+        return None
+    found.sort(key=lambda path: (0 if path.lower().endswith(".mp4") else 1, path))
+    return found[0]
 
 
 def ydl_audio_options(directory):
@@ -174,9 +220,14 @@ def ydl_audio_options(directory):
 
 
 def ydl_video_options(directory):
-    """Merge best video+audio to mp4; do not re-encode video."""
+    """Prefer H.264+AAC MP4 so Finder/QuickTime on macOS can play it."""
     opts = {
-        "format": "bv*+ba/b",
+        "format": (
+            "bv*[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a]/"
+            "bv*[ext=mp4]+ba[ext=m4a]/"
+            "b[ext=mp4]/"
+            "bv*+ba/b"
+        ),
         "merge_output_format": "mp4",
         "overwrites": True,
         "noplaylist": True,
@@ -188,6 +239,115 @@ def ydl_video_options(directory):
         "concurrent_fragment_downloads": 4,
     }
     return _ydl_runtime(opts)
+
+
+def _ffprobe_binary():
+    ffmpeg = ffmpeg_binary()
+    if ffmpeg:
+        sibling = os.path.join(os.path.dirname(ffmpeg), "ffprobe")
+        if os.path.isfile(sibling):
+            return sibling
+    return shutil.which("ffprobe")
+
+
+def probe_video_codecs(path):
+    """Return (video_codec, audio_codec, container) or (None, None, None)."""
+    probe = _ffprobe_binary()
+    if not probe or not path or not os.path.isfile(path):
+        return None, None, None
+    try:
+        raw = subprocess.check_output(
+            [
+                probe,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "json",
+                path,
+            ],
+            stderr=subprocess.STDOUT,
+        )
+        import json
+
+        streams = json.loads(raw).get("streams") or []
+    except Exception:
+        return None, None, None
+    video_codec = None
+    audio_codec = None
+    for stream in streams:
+        kind = (stream.get("codec_type") or "").lower()
+        name = (stream.get("codec_name") or "").lower()
+        if kind == "video" and not video_codec:
+            video_codec = name
+        elif kind == "audio" and not audio_codec:
+            audio_codec = name
+    container = os.path.splitext(path)[1].lower().lstrip(".")
+    return video_codec, audio_codec, container
+
+
+def is_quicktime_mp4(path):
+    video_codec, audio_codec, container = probe_video_codecs(path)
+    if container != "mp4":
+        return False
+    if video_codec not in {"h264", "avc1"}:
+        return False
+    if audio_codec and audio_codec not in {"aac", "mp4a"}:
+        return False
+    return True
+
+
+def ensure_quicktime_mp4(source_path, dest_path=None):
+    """Make a Finder/QuickTime-playable MP4 (H.264 + AAC) with video and audio."""
+    if not source_path or not os.path.isfile(source_path):
+        raise ValueError("No encontré el video descargado para convertirlo a MP4.")
+    if dest_path is None:
+        stem, _ext = os.path.splitext(source_path)
+        dest_path = stem + ".mp4"
+    dest_path = os.path.abspath(dest_path)
+    source_path = os.path.abspath(source_path)
+    if is_quicktime_mp4(source_path):
+        if source_path != dest_path:
+            shutil.copy2(source_path, dest_path)
+        return dest_path
+    ffmpeg = ffmpeg_binary()
+    if not ffmpeg:
+        raise ValueError("No encuentro ffmpeg para armar el MP4 del video.")
+    os.makedirs(os.path.dirname(dest_path) or ".", exist_ok=True)
+    tmp_path = dest_path + ".tmp.mp4"
+    video_codec, audio_codec, _container = probe_video_codecs(source_path)
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-i", source_path]
+    if video_codec in {"h264", "avc1"}:
+        cmd.extend(["-c:v", "copy"])
+    else:
+        cmd.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast"])
+    if audio_codec in {"aac", "mp4a"}:
+        cmd.extend(["-c:a", "copy"])
+    elif audio_codec:
+        cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+    else:
+        cmd.extend(["-an"])
+    cmd.extend(["-movflags", "+faststart", tmp_path])
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0 or not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) == 0:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        detail = _short_failure_detail(err) if err else ""
+        message = "ffmpeg no pudo armar el MP4 del video."
+        if detail:
+            message = f"{message} {detail}"
+        raise ValueError(message)
+    os.replace(tmp_path, dest_path)
+    if source_path != dest_path and os.path.isfile(source_path):
+        try:
+            os.remove(source_path)
+        except OSError:
+            pass
+    return dest_path
 
 
 def _ydl_runtime(opts):
@@ -406,7 +566,8 @@ def download_video(url, directory=None):
     url, video_id = canonical_youtube_url(url)
     cached = existing_video(video_id, directory)
     if cached:
-        return cached, True
+        dest = os.path.join(directory, f"{video_id}.mp4")
+        return ensure_quicktime_mp4(cached, dest), True
 
     import yt_dlp
 
@@ -423,7 +584,16 @@ def download_video(url, directory=None):
     video_id = info.get("id") or video_id
     path = existing_video(video_id, directory)
     if not path:
+        requested = info.get("requested_downloads") or []
+        for item in requested:
+            candidate = item.get("filepath") or item.get("filename")
+            if candidate and os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+                path = os.path.abspath(candidate)
+                break
+    if not path:
         raise ValueError("La descarga de video terminó, pero no encontré el MP4.")
+    dest = os.path.join(directory, f"{video_id}.mp4")
+    path = ensure_quicktime_mp4(path, dest)
     return path, False
 
 
@@ -463,10 +633,10 @@ def download_media(url, with_video=True, directory=None):
     wav = to_work_wav(cached_audio, cached_id, directory)
 
     video_path = cached_video
-    if with_video and not video_path:
-        try:
-            video_path, _ = download_video(url, directory)
-        except ValueError as exc:
-            note = (note + " " if note else "") + f"Video omitido: {exc}"
+    if with_video and video_path:
+        dest = os.path.join(directory, f"{cached_id}.mp4")
+        video_path = ensure_quicktime_mp4(video_path, dest)
+    elif with_video and not video_path:
+        video_path, _ = download_video(url, directory)
 
     return wav, video_path, reused, note

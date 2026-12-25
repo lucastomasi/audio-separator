@@ -72,8 +72,6 @@ def _usable_valueerror(exc: BaseException) -> str | None:
     # Block stack/path leaks, not Spanish product messages that mention hubert_base/.
     if 'File "' in msg or "File '" in msg or ".py:" in msg:
         return None
-    if "ffmpeg" in msg:
-        return None
     if msg.startswith("/") or msg.startswith("~/"):
         return None
     if re.search(r"(?:^|\s)/[^\s]+", msg):

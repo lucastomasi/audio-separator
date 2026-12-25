@@ -757,8 +757,10 @@ def _sound_separate(
             )
         except Exception:
             logger.exception("no guardé last_vocal_path")
+    from exports import saved_status
+
     status = (
-        f"Listo. Las pistas están en {export_dir}"
+        f"Listo. {saved_status(export_dir, copied)}"
         if copied
         else DONE_STATUS
     )

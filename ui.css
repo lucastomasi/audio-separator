@@ -389,6 +389,31 @@ div.progress-bar {
   opacity: 1 !important;
 }
 
+.yt-download-row {
+  gap: 8px !important;
+}
+
+.yt-download-row button {
+  white-space: nowrap !important;
+}
+
+#yt-video,
+#yt-video .wrap,
+#yt-video video,
+#yt-video .empty,
+#yt-video .empty.small,
+#yt-video .empty.large,
+#yt-video.block:has(.empty.small),
+#yt-video.block:has(.empty.large) {
+  min-height: 220px !important;
+}
+
+#yt-video .empty,
+#yt-video .empty.small,
+#yt-video .empty.large {
+  height: 220px !important;
+}
+
 #main-tabs .tab-container[role="tablist"],
 #song-source-tabs .tab-container[role="tablist"],
 #settings-tabs .tab-container[role="tablist"],

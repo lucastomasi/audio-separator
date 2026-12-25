@@ -20,7 +20,9 @@ class ErrorPreserveTests(unittest.TestCase):
 
     def test_youtube_error_keeps_audio(self):
         with mock.patch("youtube_lib.probe_youtube", side_effect=ValueError("Pega un enlace de YouTube.")):
-            aud, video, _run, status, _btn, _chords = app_jobs.audio_downloader("nope")
+            aud, video, _run, status, _btn, _chords, _hint, _files = (
+                app_jobs.audio_downloader("nope")
+            )
         self.assertIsNotNone(aud)
         self.assertIsNotNone(video)
 
