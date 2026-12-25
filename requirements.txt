@@ -4,7 +4,7 @@ torch==2.9.1
 torchvision==0.24.1
 torchaudio==2.9.1
 pedalboard
-yt-dlp
+yt-dlp==2026.12.12
 tqdm
 spaces
 numpy<2

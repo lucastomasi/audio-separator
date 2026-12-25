@@ -17,7 +17,7 @@ torchaudio==2.2.2
 onnxruntime
 soundfile
 pedalboard
-yt-dlp
+yt-dlp==2026.12.12
 tqdm
 gradio==6.20.0
 huggingface-hub>=1.2,<2
