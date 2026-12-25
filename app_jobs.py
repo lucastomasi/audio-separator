@@ -1,7 +1,14 @@
 import os
 import gradio as gr
 from utils import logger
-from exports import copy_to_downloads, export_label, open_exports_dir, song_stem
+from exports import (
+    copy_to_downloads,
+    current_song_stem,
+    export_label,
+    export_stem,
+    open_exports_dir,
+    song_stem,
+)
 from uvr_runtime import (
     IS_ZERO_GPU,
     unlock_run_button,
@@ -103,9 +110,12 @@ def load_demo_bundle():
     ensure_demo_voice()
     rvc_upd = refresh_library_ui()
     song = demo_song_path()
+    if song:
+        remember_song(song, stem="test", clip_start=0, clear_video=True)
+        cleanup_work_temps()
     run = unlock_run_button() if song else gr.update()
     status = _ok(DEMO_STATUS if song else IDLE_STATUS)
-    return song, run, rvc_upd, status, _chords_button_for_audio(song)
+    return song, run, rvc_upd, status, _chords_button_for_audio(song), None, None
 
 
 def _install_status_line():
@@ -126,8 +136,9 @@ def _install_status_line():
         return IDLE_STATUS
 
 
-def install_rvc_job(progress=gr.Progress()):
+def install_rvc_job(current_aud=None, progress=gr.Progress()):
     unlock = unlock_install_button()
+    keep_aud = _gradio_path(current_aud)
     try:
         from install_rvc_assets import (
             install_first_time_assets,
@@ -162,13 +173,19 @@ def install_rvc_job(progress=gr.Progress()):
                     "Instalación incompleta. Pulsá Completar instalación de nuevo.",
                 ),
                 "\n".join(lines[-12:]),
-                None,
+                _keep(),
                 gr.update(),
                 gr.update(),
                 unlock,
                 gr.update(),
             )
-        song, run, rvc_upd, _demo_status, chords_on = load_demo_bundle()
+        if keep_aud and os.path.isfile(str(keep_aud)):
+            song = keep_aud
+            run = unlock_run_button()
+            rvc_upd = refresh_library_ui()
+            chords_on = _chords_button_for_audio(song)
+        else:
+            song, run, rvc_upd, _demo_status, chords_on, _vid, _remux = load_demo_bundle()
         note = (
             f"Listo ({len(written)} archivos). "
             "Ya podés Separar / Entrenar / Convertir."
@@ -179,7 +196,7 @@ def install_rvc_job(progress=gr.Progress()):
         return (
             _err("install_rvc_job", error, MSG_INSTALL),
             MSG_INSTALL,
-            None,
+            _keep(),
             gr.update(),
             gr.update(),
             unlock,
@@ -271,14 +288,126 @@ def _chords_button_for_audio(path):
     return gr.update(interactive=False, value="Estimar acordes")
 
 
+def _keep():
+    return gr.update()
+
+
+def cleanup_work_temps():
+    """Drop remix/rvc leftovers when the song changes or a new mix is written."""
+    from app_env import data_dir
+
+    for name in ("remix_output", "rvc_output"):
+        folder = os.path.join(data_dir(), name)
+        if not os.path.isdir(folder):
+            continue
+        for entry in os.listdir(folder):
+            path = os.path.join(folder, entry)
+            try:
+                if os.path.isdir(path):
+                    import shutil
+
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+def persist_audio_file(path, orig_name=None):
+    """Copy a Gradio temp upload into data/downloads so reload can restore it."""
+    path = _gradio_path(path)
+    if not path or not os.path.isfile(str(path)):
+        return None
+    import shutil
+    from youtube_lib import downloads_dir
+
+    dest_dir = downloads_dir()
+    real = os.path.realpath(path)
+    if real.startswith(os.path.realpath(dest_dir) + os.sep):
+        return os.path.abspath(path)
+    name = os.path.basename(str(orig_name or path).replace("\\", "/")) or "audio.wav"
+    dest = os.path.join(dest_dir, name)
+    if os.path.isfile(dest) and os.path.realpath(dest) != real:
+        stem, ext = os.path.splitext(name)
+        dest = os.path.join(dest_dir, f"{stem}-subido{ext or '.wav'}")
+    if os.path.realpath(dest) != real:
+        shutil.copy2(path, dest)
+    return os.path.abspath(dest)
+
+
+def remember_song(
+    path,
+    stem=None,
+    *,
+    clip_start=0,
+    video_path=None,
+    youtube=None,
+    clear_video=False,
+):
+    import library
+
+    fields = {
+        "last_audio_path": os.path.abspath(path) if path else None,
+        "last_song_stem": stem or (export_stem(path) if path else None),
+        "clip_start": float(clip_start or 0),
+        "boot_empty": None,
+    }
+    if youtube:
+        fields.update(
+            {
+                "last_youtube_url": youtube.get("url"),
+                "last_youtube_channel": youtube.get("channel"),
+                "last_youtube_title": youtube.get("title"),
+                "last_youtube_id": youtube.get("id"),
+                "last_video_path": video_path,
+            }
+        )
+    elif clear_video:
+        fields.update(
+            {
+                "last_video_path": None,
+                "last_youtube_url": None,
+                "last_youtube_channel": None,
+                "last_youtube_title": None,
+                "last_youtube_id": None,
+                "last_vocal_path": None,
+                "last_vocal_song": None,
+                "last_vocal_source": None,
+            }
+        )
+    elif video_path is not None:
+        fields["last_video_path"] = video_path
+    library.set_session_meta(**fields)
+
+
+def clear_song_session(*, boot_empty=True):
+    import library
+
+    library.set_session_meta(
+        last_audio_path=None,
+        last_video_path=None,
+        last_vocal_path=None,
+        last_vocal_song=None,
+        last_vocal_source=None,
+        last_song_stem=None,
+        last_youtube_url=None,
+        last_youtube_channel=None,
+        last_youtube_title=None,
+        last_youtube_id=None,
+        clip_start=None,
+        boot_empty=True if boot_empty else None,
+    )
+    cleanup_work_temps()
+
+
 def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     unlock = unlock_download_button()
     empty_video = None
     if IS_ZERO_GPU and url_media and "youtube.com" in url_media:
         gr.Info("Esta opción no está disponible en Hugging Face.")
         return (
-            None,
-            empty_video,
+            _keep(),
+            _keep(),
             gr.update(),
             _ok("YouTube no está disponible aquí."),
             unlock,
@@ -305,9 +434,9 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         except Exception:
             pass
     except ValueError as error:
-        return None, empty_video, gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
+        return _keep(), _keep(), gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
     except Exception as error:
-        return None, empty_video, gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
+        return _keep(), _keep(), gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
     if reused:
         status = "Audio (WAV 48 kHz) ya estaba. Listo para separar."
     else:
@@ -320,52 +449,93 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         status = f"{note} {status}"
     status = f"{line}. {status}"
     try:
-        import library
-
-        library.set_session_meta(
-            last_audio_path=path,
-            last_video_path=video_path,
-            last_youtube_url=url_media,
-            last_youtube_channel=ident["channel"],
-            last_youtube_title=ident["title"],
-            last_youtube_id=ident["id"],
+        remember_song(
+            path,
+            stem=export_stem(ident["title"]),
+            clip_start=0,
+            video_path=video_path,
+            youtube={
+                "url": url_media,
+                "channel": ident["channel"],
+                "title": ident["title"],
+                "id": ident["id"],
+            },
         )
+        cleanup_work_temps()
     except Exception:
         pass
     return path, video_path, unlock_run_button(), _ok(status), unlock, _chords_button_for_audio(path)
 
 
 def clip_for_clone(source_path, start, end):
-    from youtube_lib import clip_audio
-    from exports import copy_to_downloads, export_stem, song_stem
+    from youtube_lib import clip_audio, parse_seconds
     import library
 
     unlock = unlock_clip_button()
     try:
+        source_path = _gradio_path(source_path)
         path = clip_audio(source_path, start, end)
         library.register("voices", path)
-        song = song_stem(source_path)
-        label = export_stem(path)
+        song = current_song_stem(source_path)
+        label = export_stem(song)
         _, copied = copy_to_downloads([path], [label], song=song)
         saved = copied[0] if copied else path
+        start_s = parse_seconds(start) or 0
+        remember_song(saved, stem=song, clip_start=start_s)
         return saved, _ok(f"Recorte listo ({start}–{end})."), unlock
     except ValueError as error:
-        return None, _err("clip_for_clone", error, "No pude recortar."), unlock
+        return _keep(), _err("clip_for_clone", error, "No pude recortar."), unlock
     except Exception as error:
-        return None, _err("clip_for_clone", error, "No pude recortar."), unlock
+        return _keep(), _err("clip_for_clone", error, "No pude recortar."), unlock
 
 
-def on_audio_ready(path):
+def on_audio_ready(audio_value):
+    orig = None
+    if isinstance(audio_value, dict):
+        orig = audio_value.get("orig_name")
+    path = _gradio_path(audio_value)
+    same = False
     if path:
-        return unlock_run_button(), _ok(READY_STATUS), _chords_button_for_audio(path)
+        try:
+            import library
+
+            meta = library.get_session_meta()
+            last = meta.get("last_audio_path")
+            same = last and os.path.isfile(str(path)) and os.path.abspath(
+                str(path)
+            ) == os.path.abspath(str(last))
+            if not same:
+                persisted = persist_audio_file(audio_value, orig_name=orig) or path
+                remember_song(
+                    persisted,
+                    stem=export_stem(orig or persisted),
+                    clip_start=0,
+                    clear_video=True,
+                )
+                cleanup_work_temps()
+                path = persisted
+        except Exception:
+            pass
+        return (
+            path,
+            unlock_run_button(),
+            _ok(READY_STATUS),
+            _chords_button_for_audio(path),
+            None if not same else _keep(),
+            None if not same else _keep(),
+        )
     return (
+        _keep(),
         gr.update(interactive=False, value="Separar audio"),
         _ok(IDLE_STATUS),
         _chords_button_for_audio(None),
+        _keep(),
+        _keep(),
     )
 
 
 def reset_job():
+    clear_song_session(boot_empty=True)
     return (
         None,
         None,
@@ -386,6 +556,13 @@ def reset_job():
         "",
         None,
         _chords_button_for_audio(None),
+        None,
+        None,
+        None,
+        None,
+        None,
+        "",
+        "",
     )
 
 
@@ -508,6 +685,7 @@ def train_rvc_job(
     progress=gr.Progress(),
 ):
     unlock = unlock_train_button()
+    channel_note = None
     try:
         from rvc_train import train_voice
 
@@ -522,9 +700,9 @@ def train_rvc_job(
         elif not isinstance(files, (list, tuple)):
             files = [files]
         files = [_gradio_path(item) or item for item in files]
-        from train_prep import assert_channel_matches
+        from train_prep import channel_mismatch_warning
 
-        assert_channel_matches(exp_name, files)
+        channel_note = channel_mismatch_warning(exp_name, files)
         if hire_gpu and runpod_key:
             from gpu_secrets import save as save_secrets
 
@@ -543,6 +721,8 @@ def train_rvc_job(
         if index:
             note += " (+index)"
         note += ". Ya podés Convertir."
+        if channel_note:
+            note = f"{channel_note} {note}"
         bar = _ok(note)
         return rvc_upd, bar, unlock
     except ValueError as error:
@@ -578,7 +758,7 @@ def rvc_job(
     audio_path = _gradio_path(audio_path)
     if not audio_path or not os.path.isfile(audio_path):
         msg = "Falta el audio a convertir. Cargalo en este tab."
-        return None, None, status_update(KIND_ERROR, msg), unlock
+        return _keep(), _keep(), status_update(KIND_ERROR, msg), unlock
     train_paths = []
     for item in train_files or []:
         got = _gradio_path(item) or (item if isinstance(item, str) else None)
@@ -586,8 +766,8 @@ def rvc_job(
             train_paths.append(os.path.abspath(got))
     if os.path.abspath(audio_path) in train_paths and not allow_same:
         return (
-            None,
-            None,
+            _keep(),
+            _keep(),
             status_update(
                 KIND_ERROR,
                 "Ese archivo está en Entrenar. Marcá "
@@ -602,7 +782,7 @@ def rvc_job(
         model_path = library.place_voice_file(model_path, stem)
     if not model_path:
         msg = "Elegí un modelo en Convertir."
-        return None, None, status_update(KIND_ERROR, msg), unlock
+        return _keep(), _keep(), status_update(KIND_ERROR, msg), unlock
     index_path = library.find_index_for_model(model_path) if model_path else None
     try:
         try:
@@ -634,9 +814,9 @@ def rvc_job(
             unlock,
         )
     except ValueError as error:
-        return None, None, _err("rvc_job", error, MSG_CONVERT), unlock
+        return _keep(), _keep(), _err("rvc_job", error, MSG_CONVERT), unlock
     except Exception as error:
-        return None, None, _err("rvc_job", error, MSG_CONVERT), unlock
+        return _keep(), _keep(), _err("rvc_job", error, MSG_CONVERT), unlock
 
 
 def remix_job(
@@ -657,7 +837,10 @@ def remix_job(
             pass
         voice_path = _gradio_path(voice_path)
         instrumental_path = _gradio_path(instrumental_path)
-        out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "remix_output")
+        from app_env import data_dir
+
+        cleanup_work_temps()
+        out_dir = os.path.join(data_dir(), "remix_output")
         os.makedirs(out_dir, exist_ok=True)
         wav_path = os.path.join(out_dir, "remix.wav")
         from remix import remix_to_wav
@@ -673,7 +856,7 @@ def remix_job(
         )
         files = convert_format([wav_path], out_dir, target_format or "WAV")
         final = files[0]
-        song = song_stem(instrumental_path or voice_path)
+        song = current_song_stem(instrumental_path or voice_path)
         label = export_label(song, "unir")
         export_dir, copied = copy_to_downloads([final], [label], song=song)
         saved = copied[0] if copied else final
@@ -685,9 +868,9 @@ def remix_job(
             unlock,
         )
     except ValueError as error:
-        return None, None, _err("remix_job", error, MSG_REMIX), unlock
+        return _keep(), _keep(), _err("remix_job", error, MSG_REMIX), unlock
     except Exception as error:
-        return None, None, _err("remix_job", error, MSG_REMIX), unlock
+        return _keep(), _keep(), _err("remix_job", error, MSG_REMIX), unlock
 
 
 def remux_job(video_path, audio_path, progress=gr.Progress()):
@@ -705,8 +888,17 @@ def remux_job(video_path, audio_path, progress=gr.Progress()):
             progress(0.4, desc="Pegando audio a la imagen…" if image else "Pegando audio al video…")
         except Exception:
             pass
-        remux_audio(video_path, audio_path, raw, shortest=True)
-        song = song_stem(audio_path or video_path)
+        clip_start = 0
+        try:
+            import library
+
+            clip_start = library.get_session_meta().get("clip_start") or 0
+        except Exception:
+            clip_start = 0
+        remux_audio(
+            video_path, audio_path, raw, shortest=True, clip_start=clip_start
+        )
+        song = current_song_stem(audio_path or video_path)
         label = export_label(song, "video")
         _, copied = copy_to_downloads([raw], [label], song=song)
         if copied and os.path.isfile(raw):
@@ -721,14 +913,14 @@ def remux_job(video_path, audio_path, progress=gr.Progress()):
             note = "Video + audio nuevo (AAC 320k, video copy)."
         return saved, _ok(note)
     except ValueError as error:
-        return None, _err("remux_job", error, MSG_REMUX)
+        return _keep(), _err("remux_job", error, MSG_REMUX)
     except Exception as error:
-        return None, _err("remux_job", error, MSG_REMUX)
+        return _keep(), _err("remux_job", error, MSG_REMUX)
 
 
 def chords_job(audio_path, progress=gr.Progress()):
     unlock = unlock_chords_button()
-    empty = "", None, unlock
+    empty = _keep(), _keep(), unlock
     try:
         path = _gradio_path(audio_path)
         if not path or not os.path.isfile(str(path)):
@@ -748,7 +940,7 @@ def chords_job(audio_path, progress=gr.Progress()):
                 progress(0.85, desc="Guardando texto…")
             except Exception:
                 pass
-            song = song_stem(path)
+            song = current_song_stem(path)
             label = export_label(song, "acordes")
             export_dir, copied = copy_to_downloads([out_path], [label], song=song)
             saved = copied[0] if copied else out_path
@@ -790,7 +982,7 @@ def cover_job(title, artist, audio_path, artistic):
         used = "Gemini" if cover and "portada_gemini" in cover else "local"
         return saved, _ok(f"Portada lista ({used}).{gemini_note}")
     except ValueError as error:
-        return None, _err("cover_job", error, MSG_COVER)
+        return _keep(), _err("cover_job", error, MSG_COVER)
     except Exception as error:
-        return None, _err("cover_job", error, MSG_COVER)
+        return _keep(), _err("cover_job", error, MSG_COVER)
 
