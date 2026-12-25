@@ -77,6 +77,11 @@ from app_jobs import (
     unlock_chords_button,
     unlock_train_button,
     chords_job,
+    lock_lyric_button,
+    lyric_job,
+    lock_tts_install_button,
+    install_tts_job,
+    tts_status_text,
     _gradio_path,
     _install_status_line,
 )
@@ -432,6 +437,13 @@ def get_gui():
                                 "Cargar en biblioteca",
                                 variant="secondary",
                             )
+                    rvc_pitch = gr.Slider(
+                        -12,
+                        12,
+                        value=0,
+                        step=1,
+                        label="Tono (semitonos)",
+                    )
                     rvc_btn = gr.Button(
                         "Convertir voz",
                         variant="primary",
@@ -552,6 +564,107 @@ def get_gui():
                             buttons=[],
                         )
 
+            with gr.Tab("Cambiar letra", id="letra"):
+                with gr.Group(elem_classes=["step"]):
+                    gr.Markdown("Cambiar letra", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        "Nueva letra sobre la base original. "
+                        "Cloná la voz separada o usá un modelo RVC. "
+                        "Si faltan pesos TTS, instalalos en Ajustes.",
+                        elem_classes=["hint"],
+                    )
+                    lyric_tts_status = gr.Markdown(
+                        tts_status_text(),
+                        elem_classes=["hint"],
+                    )
+                    lyric_song = gr.Audio(
+                        label="Canción o instrumental",
+                        type="filepath",
+                        sources=["upload"],
+                        buttons=[],
+                    )
+                    with gr.Row():
+                        lyric_vocal = gr.Audio(
+                            label="Voz separada (opcional)",
+                            type="filepath",
+                            sources=["upload"],
+                            buttons=[],
+                        )
+                        lyric_inst = gr.Audio(
+                            label="Instrumental (opcional)",
+                            type="filepath",
+                            sources=["upload"],
+                            buttons=[],
+                        )
+                    lyric_mode = gr.Radio(
+                        choices=[
+                            "Clonar desde referencia (zero-shot)",
+                            "Voz RVC de biblioteca",
+                        ],
+                        value="Clonar desde referencia (zero-shot)",
+                        label="Modo de voz",
+                    )
+                    lyric_ref = gr.Audio(
+                        label="Audio de referencia (si no, usa la voz separada)",
+                        type="filepath",
+                        sources=["upload"],
+                        buttons=[],
+                    )
+                    lyric_rvc = gr.Dropdown(
+                        label="Modelo RVC (.pth)",
+                        choices=_rvc_choices,
+                        value=_rvc_value,
+                        filterable=True,
+                    )
+                    lyric_text = gr.Textbox(
+                        label="Nueva letra",
+                        lines=8,
+                        placeholder="Una frase por línea",
+                    )
+                    with gr.Row():
+                        lyric_lang = gr.Dropdown(
+                            choices=["es", "en", "pt", "fr", "it"],
+                            value="es",
+                            label="Idioma",
+                        )
+                        lyric_melody = gr.Slider(
+                            0.0,
+                            1.0,
+                            value=0.0,
+                            step=0.05,
+                            label="Fuerza de melodía original",
+                        )
+                        lyric_pitch = gr.Slider(
+                            -12,
+                            12,
+                            value=0,
+                            step=1,
+                            label="Tono (semitonos)",
+                        )
+                    with gr.Row():
+                        lyric_voice_db = gr.Slider(
+                            -20, 12, value=0, step=1, label="Volumen voz (dB)"
+                        )
+                        lyric_inst_db = gr.Slider(
+                            -20, 12, value=0, step=1, label="Volumen base (dB)"
+                        )
+                        lyric_fmt = gr.Radio(
+                            choices=["wav", "mp3"],
+                            value="wav",
+                            label="Formato",
+                        )
+                    lyric_btn = gr.Button(
+                        "Cambiar letra",
+                        variant="primary",
+                        elem_id="lyric-btn",
+                    )
+                    lyric_voice_out = out_audio("Voz nueva")
+                    lyric_final_out = out_audio("Canción final")
+                    lyric_file = out_file("Archivo descargable")
+                    open_lyric_btn = gr.Button(
+                        "Mostrar en Finder", variant="secondary"
+                    )
+
             with gr.Tab("Acordes", id="acordes"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Acordes", elem_classes=["panel-title"])
@@ -658,6 +771,21 @@ def get_gui():
                                 lines=3,
                                 max_lines=6,
                                 placeholder="Acá se ve qué está bajando.",
+                            )
+                            tts_install_status = gr.Markdown(
+                                tts_status_text(),
+                                elem_classes=["hint"],
+                            )
+                            tts_install_btn = gr.Button(
+                                "Instalar voces TTS",
+                                variant="secondary",
+                                elem_id="tts-install-btn",
+                            )
+                            tts_install_log = gr.Textbox(
+                                label="Registro TTS",
+                                interactive=False,
+                                lines=3,
+                                max_lines=6,
                             )
                     with gr.Tab("Biblioteca"):
                         with gr.Group(elem_classes=["step"]):
@@ -780,6 +908,10 @@ def get_gui():
             _open_folder,
             outputs=[status],
         )
+        open_lyric_btn.click(
+            _open_folder,
+            outputs=[status],
+        )
         nueva_btn.click(
             reset_job,
             outputs=[
@@ -809,6 +941,14 @@ def get_gui():
                 cover_preview,
                 clip_start,
                 clip_end,
+                lyric_song,
+                lyric_vocal,
+                lyric_inst,
+                lyric_ref,
+                lyric_voice_out,
+                lyric_final_out,
+                lyric_file,
+                lyric_btn,
             ],
         )
         clip_lock = clip_btn.click(
@@ -827,15 +967,15 @@ def get_gui():
             show_progress="hidden",
         )
         vocal_out.change(
-            lambda path: (path, path),
+            lambda path: (path, path, path),
             vocal_out,
-            [remix_voice, rvc_in],
+            [remix_voice, rvc_in, lyric_vocal],
             show_progress="hidden",
         )
         background_out.change(
-            lambda path: path,
+            lambda path: (path, path),
             background_out,
-            remix_inst,
+            [remix_inst, lyric_inst],
             show_progress="hidden",
         )
         remix_voice.change(
@@ -907,7 +1047,7 @@ def get_gui():
         )
         convert_event = convert_lock.then(
             rvc_job,
-            inputs=[rvc_in, rvc_pick, train_dataset, rvc_same],
+            inputs=[rvc_in, rvc_pick, train_dataset, rvc_same, rvc_pitch],
             outputs=[rvc_audio, remix_voice, status, rvc_btn],
             show_progress="full",
             concurrency_limit=1,
@@ -1093,6 +1233,59 @@ def get_gui():
                 pass
             return status_update(KIND_OK, "Cancelado.")
 
+        tts_lock = tts_install_btn.click(
+            lock_tts_install_button,
+            outputs=[tts_install_btn, status],
+        )
+        tts_event = tts_lock.then(
+            install_tts_job,
+            outputs=[status, tts_install_log, tts_install_status, tts_install_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        tts_event.then(
+            tts_status_text,
+            outputs=[lyric_tts_status],
+            show_progress="hidden",
+        )
+        lyric_lock = lyric_btn.click(
+            lock_lyric_button,
+            outputs=[lyric_btn, status],
+        )
+        lyric_event = lyric_lock.then(
+            lyric_job,
+            inputs=[
+                lyric_song,
+                lyric_vocal,
+                lyric_inst,
+                lyric_mode,
+                lyric_ref,
+                lyric_rvc,
+                lyric_text,
+                lyric_lang,
+                lyric_melody,
+                lyric_pitch,
+                lyric_voice_db,
+                lyric_inst_db,
+                lyric_fmt,
+            ],
+            outputs=[
+                lyric_voice_out,
+                lyric_final_out,
+                lyric_file,
+                status,
+                lyric_btn,
+            ],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        aud.change(
+            lambda path: path,
+            aud,
+            lyric_song,
+            show_progress="hidden",
+        )
+
         cancel_btn.click(
             _cancel_jobs,
             outputs=[status],
@@ -1106,6 +1299,8 @@ def get_gui():
                 chords_event,
                 join_event,
                 separate_event,
+                lyric_event,
+                tts_event,
             ],
         )
 

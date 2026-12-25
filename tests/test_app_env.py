@@ -40,11 +40,17 @@ class AppEnvTests(unittest.TestCase):
         self.assertIn('gr.Tab("2 Separar", id="separar")', text)
         self.assertIn('gr.Tab("3 Convertir", id="convertir")', text)
         self.assertIn('gr.Tab("4 Unir", id="unir")', text)
+        self.assertIn('gr.Tab("Cambiar letra", id="letra")', text)
         self.assertIn('gr.Tab("Acordes", id="acordes")', text)
+        self.assertIn("Tono (semitonos)", text)
         self.assertIn('gr.Tab("Entrenar", id="entrenar")', text)
         self.assertIn('gr.Tab("Ajustes", id="ajustes")', text)
         self.assertLess(
             text.index('gr.Tab("4 Unir", id="unir")'),
+            text.index('gr.Tab("Cambiar letra", id="letra")'),
+        )
+        self.assertLess(
+            text.index('gr.Tab("Cambiar letra", id="letra")'),
             text.index('gr.Tab("Acordes", id="acordes")'),
         )
         self.assertLess(

@@ -21,6 +21,8 @@ RUN_REMIX = "Uniendo voz e instrumental…"
 RUN_REMUX = "Pegando audio al video…"
 RUN_CLIP = "Recortando audio…"
 RUN_CHORDS = "Estimando acordes… puede tardar un minuto en Intel. No cierres la ventana."
+RUN_LYRIC = "Cambiando la letra… puede tardar varios minutos en Intel. No cierres la ventana."
+RUN_TTS_INSTALL = "Instalando voces TTS… solo baja lo que falte."
 READY = "Audio listo. Elegí qué extraer y pulsá Separar."
 
 KIND_IDLE = "idle"
@@ -36,6 +38,8 @@ MSG_REMUX = "No se pudo pegar el audio al video."
 MSG_COVER = "No se pudo generar la portada."
 MSG_INSTALL = "Falló la descarga. Pulsá Completar instalación de nuevo."
 MSG_CHORDS = "No se pudieron estimar los acordes."
+MSG_LYRIC = "No se pudo cambiar la letra."
+MSG_TTS_INSTALL = "Falló la instalación de voces TTS."
 
 
 def log_file() -> str:
