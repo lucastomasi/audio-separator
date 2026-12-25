@@ -1,8 +1,31 @@
 /* Native app shell: fill the pywebview window, no page scrollbar */
 
+:root {
+  --as-bg: #F2F2F7;
+  --as-surface: #FFFFFF;
+  --as-surface-2: #F9F9FB;
+  --as-fill: rgba(118, 118, 128, 0.12);
+  --as-border: rgba(60, 60, 67, 0.14);
+  --as-text: #1D1D1F;
+  --as-text-secondary: #515154;
+  --as-accent: #0071E3;
+  --as-accent-hover: #0062CC;
+  --as-ok: #1F7A3A;
+  --as-warn: #8A4B08;
+  --as-error: #C41E16;
+  --as-radius: 12px;
+  --as-radius-sm: 8px;
+  --as-control-h: 36px;
+  --as-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --as-focus: 0 0 0 4px rgba(0, 122, 255, 0.18);
+  --as-disabled-bg: #D1D1D6;
+  --as-disabled-text: #3A3A3C;
+}
+
 html,
 body,
 #root,
+gradio-app,
 .gradio-app,
 .gradio-container,
 .gradio-container > .main,
@@ -10,13 +33,29 @@ body,
 .gradio-container .contain {
   height: 100% !important;
   max-height: 100% !important;
+  min-height: 0 !important;
   margin: 0 !important;
   overflow: hidden !important;
+  overflow: clip !important;
+}
+
+.gradio-container > .main > .wrap > .column,
+.gradio-container .contain > .column {
+  min-height: 0 !important;
+  max-height: 100% !important;
 }
 
 html,
 body {
-  background: #F2F2F7 !important;
+  background: var(--as-bg) !important;
+}
+
+body {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  overflow: clip !important;
 }
 
 html::-webkit-scrollbar,
@@ -36,17 +75,22 @@ body::-webkit-scrollbar,
   flex-direction: column !important;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
     sans-serif !important;
-  background: #F2F2F7 !important;
-  color: #1D1D1F !important;
+  background: var(--as-bg) !important;
+  color: var(--as-text) !important;
 }
 
 .gradio-container > .main,
 .gradio-container > div,
-.gradio-container .wrap {
+.gradio-container > .main > .wrap {
   min-height: 0 !important;
   flex: 1 1 auto !important;
   display: flex !important;
   flex-direction: column !important;
+}
+
+[data-testid="status-tracker"].hide,
+.wrap.hide {
+  display: none !important;
 }
 
 .gradio-container,
@@ -72,20 +116,30 @@ button[aria-label="Login"],
 #join-btn button,
 #run-btn button,
 #chords-btn button,
+#lyric-btn button,
 button.primary {
-  background: #007AFF !important;
+  background: var(--as-accent) !important;
   color: #fff !important;
 }
 
-.clip-row {
+.clip-row,
+.field-row {
   align-items: flex-end !important;
   gap: 8px !important;
 }
 
-.clip-row button {
-  min-height: 38px !important;
-  height: 38px !important;
+.clip-row button,
+.field-row button {
+  min-height: var(--as-control-h) !important;
+  height: var(--as-control-h) !important;
   align-self: flex-end !important;
+  margin-bottom: 6px !important;
+}
+
+.model-search,
+.model-search .wrap,
+.model-search .block {
+  min-height: 40px !important;
 }
 
 .app-chrome {
@@ -99,30 +153,30 @@ button.primary {
   font-size: 1.28rem !important;
   font-weight: 700 !important;
   letter-spacing: -0.03em !important;
-  color: #1D1D1F !important;
+  color: var(--as-text) !important;
   line-height: 1.15 !important;
 }
 
 .lede {
   margin: 2px 0 0 !important;
   font-size: 0.8rem !important;
-  color: #86868B !important;
+  color: var(--as-text-secondary) !important;
 }
 
 .hint {
   margin: 0 0 8px !important;
-  font-size: 0.78rem !important;
-  line-height: 1.35 !important;
-  color: #86868B !important;
+  font-size: 0.8rem !important;
+  line-height: 1.4 !important;
+  color: var(--as-text-secondary) !important;
 }
 
 .warn-hint {
-  color: #FF9F0A !important;
+  color: var(--as-warn) !important;
 }
 
 .progress-bar,
 div.progress-bar {
-  background: #007AFF !important;
+  background: var(--as-accent) !important;
 }
 
 #job-status {
@@ -136,11 +190,11 @@ div.progress-bar {
   background: rgba(255, 255, 255, 0.92) !important;
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  color: #1D1D1F !important;
+  color: var(--as-text) !important;
   font-size: 0.88rem !important;
   font-weight: 500 !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
-  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04) !important;
+  border: 1px solid var(--as-border) !important;
+  box-shadow: var(--as-shadow), 0 4px 16px rgba(0, 0, 0, 0.04) !important;
 }
 
 #job-status.is-run::before {
@@ -150,7 +204,7 @@ div.progress-bar {
   height: 8px;
   margin-right: 8px;
   border-radius: 50%;
-  background: #007AFF;
+  background: var(--as-accent);
   animation: as-pulse 1s ease-in-out infinite;
   vertical-align: middle;
 }
@@ -173,23 +227,30 @@ div.progress-bar {
   flex-direction: column !important;
 }
 
+#main-tabs > .tab-nav,
+#main-tabs > .tab-container {
+  flex: 0 0 auto !important;
+}
+
 #main-tabs > .tabitem,
 #main-tabs > div:not(.tab-nav):not(:first-child) {
+  flex: 1 1 auto !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   min-height: 0 !important;
-  max-height: calc(100vh - 118px) !important;
+  max-height: none !important;
   padding-bottom: 8px !important;
   -webkit-overflow-scrolling: touch;
 }
 
 #job-status.is-error {
-  border-color: rgba(255, 59, 48, 0.35) !important;
-  background: rgba(255, 59, 48, 0.08) !important;
+  border-color: rgba(196, 30, 22, 0.35) !important;
+  background: rgba(196, 30, 22, 0.08) !important;
 }
 
 #job-status.is-ok {
-  border-color: rgba(52, 199, 89, 0.35) !important;
+  border-color: rgba(31, 122, 58, 0.35) !important;
+  background: rgba(31, 122, 58, 0.06) !important;
 }
 
 #job-status.is-run {
@@ -198,24 +259,50 @@ div.progress-bar {
 }
 
 #job-status.is-idle {
-  border-color: rgba(0, 0, 0, 0.08) !important;
+  border-color: var(--as-border) !important;
 }
 
 .step {
   margin-bottom: 8px !important;
-  padding: 10px 12px 12px !important;
-  border-radius: 12px !important;
-  border: 1px solid rgba(0, 0, 0, 0.06) !important;
-  background: #FFFFFF !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  padding: 12px 14px 14px !important;
+  border-radius: var(--as-radius) !important;
+  border: 1px solid var(--as-border) !important;
+  background: var(--as-surface) !important;
+  box-shadow: var(--as-shadow) !important;
 }
 
-# Compact empty Gradio file/audio shells so the window fits without page scroll
-.step .empty,
+.step .styler,
+.step .gr-group,
+.gr-group.step > .styler {
+  background: var(--as-surface) !important;
+}
+
+/* Compact empty Gradio file/audio shells so the window fits without page scroll */
 .step .upload-container,
 .step .file-preview {
-  min-height: 0 !important;
-  max-height: 96px !important;
+  min-height: 56px !important;
+  max-height: none !important;
+}
+
+.step .empty.small,
+.step .block:has(.empty.small) {
+  min-height: 56px !important;
+  max-height: none !important;
+}
+
+.step .empty.small {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px dashed var(--as-border) !important;
+  border-radius: var(--as-radius-sm) !important;
+  background: var(--as-surface-2) !important;
+}
+
+.step .empty.large,
+.step .block:has(.empty.large) {
+  min-height: 64px !important;
+  max-height: none !important;
 }
 
 .step .block.padded {
@@ -224,9 +311,15 @@ div.progress-bar {
 }
 
 .step .icon-wrap,
-.step .or,
-.step .upload-text {
+.step .or {
   display: none !important;
+}
+
+.step .upload-text {
+  display: block !important;
+  color: var(--as-text-secondary) !important;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
 }
 
 .step .wrap.svelte-1ipelgc,
@@ -234,63 +327,149 @@ div.progress-bar {
   min-height: 48px !important;
 }
 
-.step textarea {
+.step textarea[rows="1"] {
+  min-height: var(--as-control-h) !important;
+  max-height: var(--as-control-h) !important;
+  height: var(--as-control-h) !important;
+  resize: none !important;
+  overflow: hidden !important;
+}
+
+.step textarea:not([rows="1"]) {
   min-height: 64px !important;
-  max-height: 120px !important;
+}
+
+.step .wrap:has(.feather-upload),
+.step .wrap:has(> .icon-wrap) {
+  min-height: 72px !important;
+  max-height: 88px !important;
+  height: 80px !important;
+}
+
+.lyric-text textarea,
+#chords-out textarea {
+  max-height: none !important;
+  min-height: 160px !important;
 }
 
 #job-status p {
   margin: 0 !important;
 }
 
+#job-status [data-testid="status-tracker"] {
+  display: none !important;
+}
+
+#job-status .pending,
+#job-status .pending * {
+  opacity: 1 !important;
+}
+
+#main-tabs .tab-container[role="tablist"],
+#song-source-tabs .tab-container[role="tablist"],
+#settings-tabs .tab-container[role="tablist"],
 #main-tabs > .tab-nav,
-#main-tabs > div:first-child {
+#song-source-tabs > .tab-nav,
+#settings-tabs > .tab-nav {
   display: flex !important;
   flex-wrap: wrap !important;
   gap: 2px !important;
   margin: 0 0 12px !important;
   padding: 3px !important;
   border-radius: 10px !important;
-  background: rgba(118, 118, 128, 0.12) !important;
+  background: var(--as-fill) !important;
   border: none !important;
   box-shadow: none !important;
 }
 
-#main-tabs > .tab-nav button,
-#main-tabs > div:first-child > button,
-#main-tabs > div:first-child button.selected,
-#main-tabs > .tab-nav button.selected {
-  flex: 1 1 auto !important;
-  min-height: 30px !important;
-  border: none !important;
-  border-radius: 8px !important;
-  box-shadow: none !important;
-  font-size: 0.8rem !important;
-  font-weight: 600 !important;
-}
-
-#main-tabs > .tab-nav button,
-#main-tabs > div:first-child > button {
-  background: transparent !important;
-  color: #1D1D1F !important;
-}
-
-#main-tabs button.selected,
-#main-tabs button[aria-selected="true"] {
-  background: #FFFFFF !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
-  color: #1D1D1F !important;
-}
-
-#song-source-tabs > .tab-nav,
-#song-source-tabs > div:first-child {
-  gap: 2px !important;
+#song-source-tabs .tab-container[role="tablist"],
+#settings-tabs .tab-container[role="tablist"] {
   margin-bottom: 8px !important;
 }
 
-#install-btn {
+#song-source-tabs,
+#settings-tabs,
+#song-source-tabs > .tabitem,
+#settings-tabs > .tabitem,
+#song-source-tabs > div:not(.tab-nav) {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  flex: none !important;
+}
+
+#main-tabs [role="tab"],
+#song-source-tabs [role="tab"],
+#settings-tabs [role="tab"] {
+  flex: 1 1 auto !important;
+  min-height: 30px !important;
+  border: none !important;
+  border-bottom: none !important;
+  border-radius: var(--as-radius-sm) !important;
+  box-shadow: none !important;
+  font-size: 0.8rem !important;
+  font-weight: 600 !important;
+  background: transparent !important;
+  color: var(--as-text) !important;
+}
+
+#main-tabs [role="tab"].selected,
+#main-tabs [role="tab"][aria-selected="true"],
+#song-source-tabs [role="tab"].selected,
+#song-source-tabs [role="tab"][aria-selected="true"],
+#settings-tabs [role="tab"].selected,
+#settings-tabs [role="tab"][aria-selected="true"] {
+  background: var(--as-surface) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+  color: var(--as-text) !important;
+}
+
+#main-tabs [role="tab"]::after,
+#song-source-tabs [role="tab"]::after,
+#settings-tabs [role="tab"]::after,
+#main-tabs [role="tab"]::before,
+#song-source-tabs [role="tab"]::before,
+#settings-tabs [role="tab"]::before {
+  display: none !important;
+  content: none !important;
+}
+
+#main-tabs .overflow-menu > button,
+#song-source-tabs .overflow-menu > button,
+#settings-tabs .overflow-menu > button {
+  min-width: 36px !important;
+  min-height: 30px !important;
+  border: none !important;
+  border-radius: var(--as-radius-sm) !important;
+  background: transparent !important;
+  color: var(--as-text) !important;
+}
+
+#main-tabs .overflow-dropdown,
+#song-source-tabs .overflow-dropdown,
+#settings-tabs .overflow-dropdown {
+  border: 1px solid var(--as-border) !important;
+  border-radius: 10px !important;
+  background: var(--as-surface) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+  padding: 4px !important;
+}
+
+#main-tabs .overflow-dropdown button,
+#song-source-tabs .overflow-dropdown button,
+#settings-tabs .overflow-dropdown button {
+  width: 100% !important;
   min-height: 36px !important;
+  justify-content: flex-start !important;
   border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--as-text) !important;
+}
+
+#install-btn,
+#tts-install-btn {
+  min-height: var(--as-control-h) !important;
+  border-radius: var(--as-radius-sm) !important;
   font-weight: 600 !important;
 }
 
@@ -305,8 +484,8 @@ div.progress-bar {
 
 .model-search input,
 .model-search textarea {
-  border-radius: 12px !important;
-  background: rgba(118, 118, 128, 0.12) !important;
+  border-radius: var(--as-radius) !important;
+  background: var(--as-fill) !important;
   border: 1px solid transparent !important;
   min-height: 40px !important;
   padding: 8px 14px !important;
@@ -315,9 +494,9 @@ div.progress-bar {
 
 .model-search input:focus,
 .model-search textarea:focus {
-  background: #fff !important;
-  border-color: #007AFF !important;
-  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.18) !important;
+  background: var(--as-surface) !important;
+  border-color: var(--as-accent) !important;
+  box-shadow: var(--as-focus) !important;
   outline: none !important;
 }
 
@@ -337,12 +516,14 @@ div.progress-bar {
 #join-btn,
 #run-btn,
 #chords-btn,
+#lyric-btn,
 #rvc-btn button,
 #train-btn button,
 #join-btn button,
 #run-btn button,
-#chords-btn button {
-  background: #007AFF !important;
+#chords-btn button,
+#lyric-btn button {
+  background: var(--as-accent) !important;
   color: #fff !important;
   border: none !important;
 }
@@ -354,14 +535,136 @@ div.progress-bar {
 }
 
 .step label,
-.step .label-wrap span {
+.step .label-wrap span,
+.step [data-testid="block-label"] {
   font-size: 0.8rem !important;
+  color: var(--as-text) !important;
+}
+
+.step [data-testid="block-label"],
+.step label.float {
+  background: var(--as-fill) !important;
+  color: var(--as-text) !important;
+  border: none !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+.step .block {
+  background: transparent !important;
+  border-color: var(--as-border) !important;
+}
+
+.step fieldset.block {
+  background: var(--as-surface-2) !important;
+  border: 1px solid var(--as-border) !important;
+  border-radius: 10px !important;
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+.step fieldset .form,
+.step .form {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  overflow: visible !important;
+  background: transparent !important;
+}
+
+.step fieldset label {
+  min-height: var(--as-control-h) !important;
+  height: auto !important;
+  padding: 6px 10px !important;
+  border-radius: var(--as-radius-sm) !important;
+  border: 1px solid var(--as-border) !important;
+  background: var(--as-surface) !important;
+}
+
+.step fieldset label.selected,
+.step fieldset label:has(input:checked) {
+  background: var(--as-accent) !important;
+  border-color: var(--as-accent) !important;
+  color: #fff !important;
+}
+
+.step fieldset label.selected span,
+.step fieldset label:has(input:checked) span {
+  color: #fff !important;
+}
+
+.step input[type="range"] {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.step input,
+.step textarea,
+.step select {
+  background: var(--as-surface) !important;
+  color: var(--as-text) !important;
+  border-color: var(--as-border) !important;
+}
+
+.step .audio-container button .wrap,
+.step button[aria-label*="Drop"] .wrap,
+.step button[aria-label*="upload" i] .wrap {
+  opacity: 0 !important;
+}
+
+.step button[aria-label*="Drop"],
+.step button[aria-label*="upload" i],
+.step button[aria-label*="Click to upload" i] {
+  position: relative !important;
+  min-height: 72px !important;
+  border: 1px dashed var(--as-border) !important;
+  border-radius: var(--as-radius-sm) !important;
+  background: var(--as-surface-2) !important;
+}
+
+.step button[aria-label*="Drop"]::after,
+.step button[aria-label*="upload" i]::after,
+.step button[aria-label*="Click to upload" i]::after {
+  content: "Arrastrá o hacé clic";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--as-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.step .audio-container,
+.step .file-preview,
+.step .upload-container {
+  min-height: 72px !important;
+  max-height: none !important;
+}
+
+.step .audio-container:has(button[aria-label*="Drop"]),
+.step .audio-container:has(button[aria-label*="upload" i]) {
+  max-height: 96px !important;
+  min-height: 72px !important;
+}
+
+.step .audio-container:has(audio),
+.step .audio-container:has(.waveform-container),
+.step .audio-container:has(canvas) {
+  max-height: none !important;
+  min-height: 120px !important;
 }
 
 .step .accordion {
-  border: 1px solid rgba(0, 0, 0, 0.06) !important;
+  border: 1px solid var(--as-border) !important;
   border-radius: 10px !important;
   margin-top: 8px !important;
+  background: var(--as-surface-2) !important;
 }
 
 .panel-title {
@@ -369,18 +672,63 @@ div.progress-bar {
   font-size: 0.92rem !important;
   font-weight: 650 !important;
   letter-spacing: -0.02em !important;
-  color: #1D1D1F !important;
+  color: var(--as-text) !important;
 }
 
 #run-btn,
 #rvc-btn,
 #train-btn,
 #join-btn,
-#chords-btn {
-  min-height: 36px !important;
-  border-radius: 8px !important;
+#chords-btn,
+#lyric-btn {
+  min-height: var(--as-control-h) !important;
+  border-radius: var(--as-radius-sm) !important;
   font-size: 0.9rem !important;
   font-weight: 600 !important;
+}
+
+.step button,
+.action-row button {
+  min-height: var(--as-control-h) !important;
+  border-radius: var(--as-radius-sm) !important;
+  font-weight: 600 !important;
+}
+
+button:disabled,
+button[disabled],
+.gr-button:disabled {
+  opacity: 1 !important;
+}
+
+button.primary:disabled,
+button.primary[disabled],
+#run-btn:disabled,
+#rvc-btn:disabled,
+#join-btn:disabled,
+#lyric-btn:disabled,
+#chords-btn:disabled,
+#train-btn:disabled,
+#run-btn[disabled],
+#rvc-btn[disabled],
+#join-btn[disabled],
+#lyric-btn[disabled],
+#chords-btn[disabled],
+#train-btn[disabled],
+#run-btn button:disabled,
+#rvc-btn button:disabled,
+#join-btn button:disabled,
+#lyric-btn button:disabled,
+#chords-btn button:disabled,
+#train-btn button:disabled,
+#run-btn button[disabled],
+#rvc-btn button[disabled],
+#join-btn button[disabled],
+#lyric-btn button[disabled],
+#chords-btn button[disabled],
+#train-btn button[disabled] {
+  background: var(--as-disabled-bg) !important;
+  color: var(--as-disabled-text) !important;
+  border: none !important;
 }
 
 #chords-out textarea {
@@ -393,6 +741,7 @@ div.progress-bar {
 .action-row {
   gap: 8px !important;
   margin-top: 4px !important;
+  align-items: stretch !important;
 }
 
 .top-row {
@@ -416,40 +765,63 @@ a[download],
   pointer-events: none !important;
 }
 
+.dark {
+  --as-bg: #1C1C1E;
+  --as-surface: #2C2C2E;
+  --as-surface-2: #3A3A3C;
+  --as-fill: rgba(255, 255, 255, 0.08);
+  --as-border: rgba(255, 255, 255, 0.1);
+  --as-text: #F5F5F7;
+  --as-text-secondary: #C7C7CC;
+  --as-accent: #0A6CFF;
+  --as-ok: #30D158;
+  --as-warn: #FFD60A;
+  --as-error: #FF453A;
+  --as-disabled-bg: #3A3A3C;
+  --as-disabled-text: #E5E5EA;
+}
+
 .dark .gradio-container {
-  background: #1C1C1E !important;
-  color: #F5F5F7 !important;
+  background: var(--as-bg) !important;
+  color: var(--as-text) !important;
 }
 
 .dark .app-header h1,
 .dark .panel-title {
-  color: #F5F5F7 !important;
+  color: var(--as-text) !important;
 }
 
 .dark .lede,
 .dark .hint {
-  color: #98989D !important;
+  color: var(--as-text-secondary) !important;
 }
 
-.dark #main-tabs > .tab-nav,
-.dark #main-tabs > div:first-child {
-  background: rgba(255, 255, 255, 0.08) !important;
+.dark #main-tabs .tab-container[role="tablist"],
+.dark #song-source-tabs .tab-container[role="tablist"],
+.dark #settings-tabs .tab-container[role="tablist"] {
+  background: var(--as-fill) !important;
 }
 
-.dark #main-tabs button {
-  color: #F5F5F7 !important;
+.dark #main-tabs [role="tab"],
+.dark #song-source-tabs [role="tab"],
+.dark #settings-tabs [role="tab"] {
+  color: var(--as-text) !important;
 }
 
-.dark #main-tabs button.selected,
-.dark #main-tabs button[aria-selected="true"] {
+.dark #main-tabs [role="tab"].selected,
+.dark #main-tabs [role="tab"][aria-selected="true"],
+.dark #song-source-tabs [role="tab"].selected,
+.dark #song-source-tabs [role="tab"][aria-selected="true"],
+.dark #settings-tabs [role="tab"].selected,
+.dark #settings-tabs [role="tab"][aria-selected="true"] {
   background: #3A3A3C !important;
-  color: #F5F5F7 !important;
+  color: var(--as-text) !important;
 }
 
 .dark #job-status {
   background: rgba(44, 44, 46, 0.88) !important;
-  color: #F5F5F7 !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: var(--as-text) !important;
+  border-color: var(--as-border) !important;
 }
 
 .dark #job-status.is-error {
@@ -466,23 +838,75 @@ a[download],
   background: rgba(10, 132, 255, 0.12) !important;
 }
 
-.dark .step {
-  background: #2C2C2E !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+.dark .step,
+.dark .step .styler {
+  background: var(--as-surface) !important;
+  border-color: var(--as-border) !important;
 }
 
 .dark #job-status.is-idle {
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  border-color: var(--as-border) !important;
 }
 
 @media (max-width: 720px) {
   .gradio-container {
-    padding: 6px 8px 8px !important;
+    padding: max(6px, env(safe-area-inset-top)) 8px
+      max(8px, env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden !important;
   }
 
-  #main-tabs > .tabitem,
-  #main-tabs > div:not(.tab-nav):not(:first-child) {
-    max-height: calc(100vh - 108px) !important;
+  #main-tabs [role="tab"] {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    font-size: 0.74rem !important;
+    padding: 4px 8px !important;
+  }
+
+  #main-tabs .overflow-menu {
+    display: flex !important;
+    align-items: center !important;
+  }
+
+  .clip-row,
+  .field-row,
+  .action-row,
+  .gradio-container .row {
+    flex-wrap: nowrap !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .clip-row > *,
+  .field-row > *,
+  .action-row > * {
+    min-width: 100% !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
+  .step fieldset.block {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .step fieldset .form,
+  .step .form {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: stretch !important;
+  }
+
+  .step fieldset .form > *,
+  .step .form > * {
+    min-width: 0 !important;
+    width: auto !important;
+    flex: 0 1 auto !important;
+  }
+
+  .step label,
+  .step .label-wrap span {
+    white-space: normal !important;
   }
 
   #run-btn,
@@ -490,6 +914,7 @@ a[download],
   #rvc-btn,
   #join-btn,
   #chords-btn,
+  #lyric-btn,
   #install-btn {
     position: sticky;
     bottom: 8px;
