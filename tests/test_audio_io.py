@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -106,13 +107,15 @@ class AudioIoTests(unittest.TestCase):
     def test_load_ffmpeg_fallback_uses_resolved_binary(self):
         path = str(self.dir / "clip.m4a")
         Path(path).write_bytes(b"not-wav")
-        wav = str(self.dir / "clip.m4a.decoded.wav")
         real_read = sf.read
+        written = {}
 
         def fake_call(cmd):
             self.assertEqual(cmd[0], "/tmp/imageio-ffmpeg")
+            dest = cmd[-1]
+            written["path"] = dest
             n = int(44100 * 0.05)
-            sf.write(wav, np.zeros((n, 2), dtype=np.float32), 44100)
+            sf.write(dest, np.zeros((n, 2), dtype=np.float32), 44100)
 
         def read_side_effect(p, always_2d=True):
             if str(p).endswith(".decoded.wav"):
@@ -127,6 +130,8 @@ class AudioIoTests(unittest.TestCase):
                     wave, sr = audio_io.load(path, mono=False, sr=44100)
         self.assertEqual(sr, 44100)
         self.assertEqual(wave.shape[0], 2)
+        self.assertTrue(written.get("path"))
+        self.assertFalse(os.path.isfile(written["path"]))
 
 
 if __name__ == "__main__":

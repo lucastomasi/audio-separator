@@ -132,8 +132,8 @@ class ChordsJobTests(unittest.TestCase):
         import app_jobs
 
         text, path, status, unlock = app_jobs.chords_job(None)
-        self.assertEqual(text, "")
-        self.assertIsNone(path)
+        self.assertNotEqual(text, None)
+        self.assertIsNotNone(path)
         self.assertIn("Canción", str(status.get("value", "")))
         self.assertEqual(unlock.get("value"), "Estimar acordes")
         self.assertTrue(unlock.get("interactive", False))

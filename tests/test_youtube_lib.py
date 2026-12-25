@@ -64,8 +64,40 @@ class ParseSecondsTests(unittest.TestCase):
         with mock.patch("youtube_lib.ffmpeg_binary", return_value="ffmpeg"):
             with mock.patch("youtube_lib.subprocess.run", side_effect=fake_run):
                 path = clip_audio(src, "0:10", "0:20", directory=tmp.name)
-        self.assertTrue(path.endswith("song_10-20.wav"))
+        self.assertTrue(path.endswith("song.wav"))
         self.assertTrue(os.path.isfile(path))
+
+    def test_clip_keeps_original_layout(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        src = os.path.join(tmp.name, "song.wav")
+        with open(src, "wb") as handle:
+            handle.write(b"abc")
+        seen = {}
+
+        def fake_run(cmd, capture_output=True, text=True):
+            seen["cmd"] = cmd
+            dest = cmd[-1]
+            with open(dest, "wb") as handle:
+                handle.write(b"clip")
+            return mock.Mock(returncode=0, stderr="")
+
+        with mock.patch("youtube_lib.ffmpeg_binary", return_value="ffmpeg"):
+            with mock.patch(
+                "youtube_lib._source_audio_layout", return_value=(2, 48000)
+            ):
+                with mock.patch("youtube_lib.subprocess.run", side_effect=fake_run):
+                    clip_audio(src, "0:10", "0:20", directory=tmp.name)
+        self.assertIn("-ac", seen["cmd"])
+        self.assertEqual(seen["cmd"][seen["cmd"].index("-ac") + 1], "2")
+        self.assertEqual(seen["cmd"][seen["cmd"].index("-ar") + 1], "48000")
+        self.assertNotIn("24000", seen["cmd"])
+
+    def test_parse_seconds_invalid_is_spanish(self):
+        with self.assertRaises(ValueError) as ctx:
+            parse_seconds("abc")
+        self.assertIn("m:ss", str(ctx.exception))
+        self.assertNotIn("could not convert", str(ctx.exception))
 
     def test_extract_audio_from_video(self):
         tmp = tempfile.TemporaryDirectory()
@@ -105,6 +137,41 @@ class DownloadAudioTests(unittest.TestCase):
                 download_audio("https://example.com/secret.wav", directory=self.dir)
         self.assertIn("YouTube", str(ctx.exception))
         ydl.assert_not_called()
+
+    def test_rejects_foreign_host_with_youtube_id(self):
+        with mock.patch("yt_dlp.YoutubeDL") as ydl:
+            with self.assertRaises(ValueError) as ctx:
+                download_audio(
+                    "https://example.com/watch?v=abcdefghijk", directory=self.dir
+                )
+        self.assertIn("YouTube", str(ctx.exception))
+        ydl.assert_not_called()
+
+    def test_probe_rejects_foreign_host_with_id(self):
+        with mock.patch("yt_dlp.YoutubeDL") as ydl:
+            with self.assertRaises(ValueError):
+                probe_youtube("https://example.com/watch?v=abcdefghijk")
+        ydl.assert_not_called()
+
+    def test_bot_check_error_is_spanish(self):
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=True):
+                raise RuntimeError("Sign in to confirm you're not a bot")
+
+        with mock.patch("yt_dlp.YoutubeDL", FakeYDL):
+            with self.assertRaises(ValueError) as ctx:
+                download_audio("https://youtu.be/abcdefghijk", directory=self.dir)
+        self.assertIn("bot", str(ctx.exception).lower())
+        self.assertNotIn("metadata", str(ctx.exception).lower())
 
     def test_skips_redownload_if_wav_exists(self):
         path = os.path.join(self.dir, "jNQXAC9IVRw.wav")
@@ -173,6 +240,7 @@ class DownloadAudioTests(unittest.TestCase):
 
         with mock.patch("yt_dlp.YoutubeDL", FakeYDL):
             ident = probe_youtube("https://youtu.be/abcdefghijk")
+        self.assertEqual(seen["url"], "https://www.youtube.com/watch?v=abcdefghijk")
         self.assertFalse(seen["download"])
         self.assertEqual(ident["channel"], "DotDager")
         self.assertEqual(ident["title"], "CFK ERA DE DERECHA")

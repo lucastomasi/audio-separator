@@ -303,6 +303,9 @@ def get_gui():
                         nueva_btn = gr.Button(
                             "Nueva canción", variant="secondary"
                         )
+                        cancel_btn = gr.Button(
+                            "Cancelar", variant="secondary"
+                        )
                     with gr.Accordion("Opciones avanzadas", open=False):
                         with gr.Row():
                             main_gui = main_conf()
@@ -576,7 +579,7 @@ def get_gui():
                         "Mostrar en Finder", variant="secondary"
                     )
 
-            with gr.Tab("Entrenar", id="entrenar"):
+            with gr.Tab("Entrenar", id="entrenar") as entrenar_tab:
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Entrenar", elem_classes=["panel-title"])
                     gr.Markdown(
@@ -599,6 +602,9 @@ def get_gui():
                     with gr.Row():
                         use_recent_btn = gr.Button(
                             "Elegir este", variant="secondary"
+                        )
+                        use_vocal_btn = gr.Button(
+                            "Usar voz separada", variant="secondary"
                         )
                         continue_btn = gr.Button(
                             "Continuar el último", variant="secondary"
@@ -681,11 +687,13 @@ def get_gui():
                                     "Cargar pesos de soporte", variant="secondary"
                                 )
 
-        install_btn.click(
+        install_lock = install_btn.click(
             lock_install_button,
             outputs=[install_btn, status],
-        ).then(
+        )
+        install_event = install_lock.then(
             install_rvc_job,
+            inputs=[aud],
             outputs=[
                 status,
                 install_log,
@@ -700,12 +708,21 @@ def get_gui():
         )
         demo_btn.click(
             load_demo_bundle,
-            outputs=[aud, button_base, rvc_pick, status, chords_btn],
+            outputs=[
+                aud,
+                button_base,
+                rvc_pick,
+                status,
+                chords_btn,
+                last_video,
+                remux_video_in,
+            ],
         )
-        url_button_gui.click(
+        download_lock = url_button_gui.click(
             lock_download_button,
             outputs=[url_button_gui, status],
-        ).then(
+        )
+        download_event = download_lock.then(
             audio_downloader,
             [url_media_gui, want_video],
             [aud, last_video, button_base, status, url_button_gui, chords_btn],
@@ -718,7 +735,11 @@ def get_gui():
             remux_video_in,
             show_progress="hidden",
         )
-        aud.change(on_audio_ready, aud, [button_base, status, chords_btn])
+        aud.change(
+            on_audio_ready,
+            aud,
+            [aud, button_base, status, chords_btn, last_video, remux_video_in],
+        )
         stem_gui.change(
             show_vocal_components,
             [stem_gui],
@@ -735,9 +756,13 @@ def get_gui():
             background_acc,
         )
         def _open_folder():
-            from ui_status import KIND_OK, status_update
+            from ui_status import KIND_ERROR, KIND_OK, status_update
 
-            return status_update(KIND_OK, f"Carpeta abierta: {open_exports_dir()}")
+            try:
+                directory = open_exports_dir()
+            except Exception as error:
+                return status_update(KIND_ERROR, str(error) or "No pude abrir la carpeta.")
+            return status_update(KIND_OK, f"Carpeta abierta: {directory}")
 
         open_folder_btn.click(
             _open_folder,
@@ -777,12 +802,20 @@ def get_gui():
                 chords_out,
                 chords_file,
                 chords_btn,
+                last_video,
+                remux_video_in,
+                remux_audio_in,
+                remux_file,
+                cover_preview,
+                clip_start,
+                clip_end,
             ],
         )
-        clip_btn.click(
+        clip_lock = clip_btn.click(
             lock_clip_button,
             outputs=[clip_btn, status],
-        ).then(
+        )
+        clip_event = clip_lock.then(
             clip_for_clone,
             inputs=[aud, clip_start, clip_end],
             outputs=[aud, status, clip_btn],
@@ -823,7 +856,7 @@ def get_gui():
             remux_audio_in,
             show_progress="hidden",
         )
-        remux_btn.click(
+        remux_event = remux_btn.click(
             remux_job,
             inputs=[remux_video_in, remux_audio_in],
             outputs=[remux_file, status],
@@ -868,29 +901,65 @@ def get_gui():
             inputs=[vocal_out],
             outputs=[rvc_in, status],
         )
-        rvc_btn.click(
+        convert_lock = rvc_btn.click(
             lock_convert_button,
             outputs=[rvc_btn, status],
-        ).then(
+        )
+        convert_event = convert_lock.then(
             rvc_job,
             inputs=[rvc_in, rvc_pick, train_dataset, rvc_same],
             outputs=[rvc_audio, remix_voice, status, rvc_btn],
             show_progress="full",
             concurrency_limit=1,
         )
+        def _refresh_train_recent():
+            import library
+
+            choices = library.recent_media()
+            value = choices[0][1] if choices else None
+            return gr.update(choices=choices, value=value)
+
+        def _use_last_vocal():
+            import library
+            from ui_status import KIND_ERROR, KIND_OK, status_update
+
+            meta = library.get_session_meta()
+            path = meta.get("last_vocal_path")
+            origin = meta.get("last_vocal_song")
+            current = meta.get("last_song_stem")
+            if origin and current and origin != current:
+                path = None
+            if not path or not os.path.isfile(str(path)):
+                return gr.update(), status_update(
+                    KIND_ERROR, "No hay una voz separada de esta canción."
+                )
+            return [path], status_update(
+                KIND_OK, f"Voz separada: {os.path.basename(str(path))}"
+            )
+
         use_recent_btn.click(
             _use_recent,
             inputs=[train_recent],
             outputs=[train_dataset, status],
         )
+        use_vocal_btn.click(
+            _use_last_vocal,
+            outputs=[train_dataset, status],
+        )
+        entrenar_tab.select(
+            _refresh_train_recent,
+            outputs=[train_recent],
+            show_progress="hidden",
+        )
         continue_btn.click(
             _continue_last,
             outputs=[train_name, train_dataset, train_epochs, status],
         )
-        train_btn.click(
+        train_lock = train_btn.click(
             lock_train_button,
             outputs=[train_btn, status],
-        ).then(
+        )
+        train_event = train_lock.then(
             _on_train,
             inputs=[train_name, train_dataset, train_epochs],
             outputs=[rvc_pick, status, rvc_btn, train_btn],
@@ -900,11 +969,16 @@ def get_gui():
         def _boot_ui():
             import library
 
-            last_vid = servable_media(library.get_session_meta().get("last_video_path"))
-            last_audio = servable_media(library.get_session_meta().get("last_audio_path"))
+            meta = library.get_session_meta()
+            last_vid = servable_media(meta.get("last_video_path"))
+            last_audio = servable_media(meta.get("last_audio_path"))
             ensure_demo_voice()
             rvc_upd = refresh_library_ui()
-            song = last_audio or demo_song_path()
+            if meta.get("boot_empty"):
+                song = None
+                last_vid = None
+            else:
+                song = last_audio or demo_song_path()
             run = unlock_run_button() if song else gr.update()
             chords_on = unlock_chords_button() if song else gr.update(
                 interactive=False, value="Estimar acordes"
@@ -951,20 +1025,22 @@ def get_gui():
                 chords_btn,
             ],
         )
-        chords_btn.click(
+        chords_lock = chords_btn.click(
             lock_chords_button,
             outputs=[chords_btn, status],
-        ).then(
+        )
+        chords_event = chords_lock.then(
             chords_job,
             inputs=[aud],
             outputs=[chords_out, chords_file, status, chords_btn],
             show_progress="full",
             concurrency_limit=1,
         )
-        remix_btn.click(
+        join_lock = remix_btn.click(
             lock_join_button,
             outputs=[remix_btn, status],
-        ).then(
+        )
+        join_event = join_lock.then(
             remix_job,
             inputs=[
                 remix_voice,
@@ -979,7 +1055,7 @@ def get_gui():
             show_progress="full",
             concurrency_limit=1,
         )
-        button_base.click(
+        separate_event = button_base.click(
             sound_separate,
             inputs=[
                 aud,
@@ -999,6 +1075,38 @@ def get_gui():
             outputs=[vocal_out, background_out, output_base, status, button_base],
             show_progress="full",
             concurrency_limit=1,
+        )
+        separate_event.then(
+            _refresh_train_recent,
+            outputs=[train_recent],
+            show_progress="hidden",
+        )
+
+        def _cancel_jobs():
+            from ui_status import KIND_OK, status_update
+
+            try:
+                import occupancy
+
+                occupancy.cancel_current()
+            except Exception:
+                pass
+            return status_update(KIND_OK, "Cancelado.")
+
+        cancel_btn.click(
+            _cancel_jobs,
+            outputs=[status],
+            cancels=[
+                install_event,
+                download_event,
+                clip_event,
+                convert_event,
+                train_event,
+                remux_event,
+                chords_event,
+                join_event,
+                separate_event,
+            ],
         )
 
     return app

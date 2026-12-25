@@ -202,30 +202,37 @@ def _paths(files):
     return found
 
 
-def assert_channel_matches(exp_name, files):
+def channel_mismatch_warning(exp_name, files):
+    """Warn when the train name differs from the YouTube channel. Does not stop."""
     name = (exp_name or "").strip()
     if not name:
         raise ValueError("Poné un nombre para la voz.")
     meta = library.get_session_meta()
     channel = meta.get("last_youtube_channel")
     if not channel:
-        return
+        return None
     linked = set()
-    for key in ("last_audio_path", "last_video_path"):
+    for key in ("last_audio_path", "last_video_path", "last_vocal_path"):
         value = meta.get(key)
         if value:
             linked.add(os.path.abspath(value))
     if not linked:
-        return
+        return None
     used = False
     for path in _paths(files):
         if path in linked:
             used = True
             break
     if not used:
-        return
+        return None
     if not names_match(name, channel):
-        raise ValueError(f"El canal es «{channel}», no «{name}». Paro.")
+        return f"El canal es «{channel}», no «{name}». Sigo igual."
+    return None
+
+
+def assert_channel_matches(exp_name, files):
+    """Kept for callers; mismatch is a warning, not a hard stop."""
+    return channel_mismatch_warning(exp_name, files)
 
 
 def _is_last_vocal(path):
@@ -233,7 +240,18 @@ def _is_last_vocal(path):
     saved = meta.get("last_vocal_path")
     if not saved:
         return False
-    return os.path.abspath(path) == os.path.abspath(saved)
+    if os.path.abspath(path) != os.path.abspath(saved):
+        return False
+    origin = meta.get("last_vocal_song")
+    current = meta.get("last_song_stem")
+    if origin and current and origin != current:
+        return False
+    source = meta.get("last_vocal_source")
+    last_audio = meta.get("last_audio_path")
+    if source and last_audio:
+        if os.path.abspath(source) != os.path.abspath(last_audio):
+            return False
+    return True
 
 
 def prepare_for_train(files, progress=None):

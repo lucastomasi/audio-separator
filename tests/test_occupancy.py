@@ -68,6 +68,22 @@ class OccupancyTests(unittest.TestCase):
         self.assertTrue(str(path).startswith(self.root))
         self.assertEqual(path.name, "occupancy.json")
 
+    def test_exclusive_create_blocks_second_holder(self):
+        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
+            occupancy.acquire(occupancy.HOLD_UVR)
+            with mock.patch.object(occupancy, "snapshot", return_value=None):
+                with self.assertRaises(ValueError):
+                    occupancy.acquire(occupancy.HOLD_CONVERT)
+        occupancy.release(occupancy.HOLD_UVR)
+
+    def test_cancel_sends_sigterm_then_clears(self):
+        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
+            occupancy.acquire(occupancy.HOLD_TRAIN, "voz")
+        with mock.patch.object(occupancy, "_kill_group") as killer:
+            self.assertTrue(occupancy.cancel_current(timeout=0.2))
+        self.assertTrue(killer.called)
+        self.assertFalse(occupancy.lock_path().is_file())
+
     def test_idle_infer_worker_is_not_busy_convert(self):
         """Warm or leftover infer_worker.py must not block Separar/Entrenar."""
         ps = "/path/.venv-vc/bin/python -u /app/third_party/vc/infer_worker.py\n"

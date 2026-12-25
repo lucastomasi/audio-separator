@@ -60,9 +60,26 @@ def _root() -> Path:
     return Path(rvc_support_dir())
 
 
-def uvr_models_dir() -> Path:
-    """Same folder UVR separation reads: package mdx_models/."""
+def package_uvr_models_dir() -> Path:
+    """Bundled ONNX next to the code. Read-only inside a signed .app."""
     return Path(__file__).resolve().parent / "mdx_models"
+
+
+def uvr_models_dir() -> Path:
+    """Writable UVR folder under app data. Never the package tree."""
+    from app_env import data_dir
+
+    path = Path(data_dir()) / "mdx_models"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def resolve_uvr_file(name: str) -> Path | None:
+    for root in (uvr_models_dir(), package_uvr_models_dir()):
+        path = root / name
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    return None
 
 
 def can_root() -> Path:
@@ -70,11 +87,9 @@ def can_root() -> Path:
 
 
 def missing_uvr_assets() -> list[str]:
-    root = uvr_models_dir()
     missing = []
     for name in UVR_MODELS:
-        path = root / name
-        if not path.is_file() or path.stat().st_size == 0:
+        if resolve_uvr_file(name) is None:
             missing.append(name)
     return missing
 

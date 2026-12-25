@@ -4,7 +4,7 @@ import re
 import shutil
 import subprocess
 
-from audio_text import normalize_media_url
+from audio_text import normalize_media_url, youtube_watch_url
 
 # Prefer lossless/work files first; never prefer 192 kbps mp3.
 AUDIO_EXTS = ("wav", "flac", "m4a", "opus", "ogg", "webm", "mp3")
@@ -29,6 +29,33 @@ def extract_youtube_id(url):
         return None
     match = YOUTUBE_ID_RE.search(url)
     return match.group(1) if match else None
+
+
+def canonical_youtube_url(url):
+    """Validate host and return (watch URL, video id)."""
+    return youtube_watch_url(url)
+
+
+def _youtube_error_blob(exc):
+    parts = [str(exc or "")]
+    cause = getattr(exc, "__cause__", None) or getattr(exc, "__context__", None)
+    if cause is not None:
+        parts.append(str(cause))
+    for attr in ("stderr", "msg", "exc_info"):
+        value = getattr(exc, attr, None)
+        if value:
+            parts.append(str(value))
+    return " ".join(parts).lower()
+
+
+def raise_youtube_failure(exc, fallback):
+    blob = _youtube_error_blob(exc)
+    if "not a bot" in blob or "sign in to confirm" in blob:
+        raise ValueError(
+            "YouTube pidió iniciar sesión para confirmar que no sos un bot. "
+            "Actualizá yt-dlp o reintentá más tarde."
+        ) from exc
+    raise ValueError(fallback) from exc
 
 
 def existing_audio(video_id, directory=None):
@@ -184,9 +211,7 @@ def identity_line(channel, title, video_id):
 
 def probe_youtube(url):
     """Channel, title and id. Does not download."""
-    url = normalize_media_url(url)
-    if not extract_youtube_id(url):
-        raise ValueError("Pega un enlace de YouTube.")
+    url, _video_id = canonical_youtube_url(url)
     import yt_dlp
 
     opts = _ydl_runtime(
@@ -202,7 +227,7 @@ def probe_youtube(url):
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as exc:
-        raise ValueError("No pude leer canal, título e id de YouTube.") from exc
+        raise_youtube_failure(exc, "No pude leer canal, título e id de YouTube.")
     info, note = _playlist_first(info)
     channel = info.get("channel") or info.get("uploader") or info.get("uploader_id")
     title = info.get("title")
@@ -257,6 +282,11 @@ def to_work_wav(source_path, video_id, directory=None):
     return os.path.abspath(wav_path)
 
 
+_TIME_FORMAT_MSG = (
+    "No entendí el tiempo. Usá m:ss, h:mm:ss o segundos (ej. 0:15 o 75)."
+)
+
+
 def parse_seconds(value):
     if value is None or value == "":
         return None
@@ -265,13 +295,66 @@ def parse_seconds(value):
     text = str(value).strip().replace(",", ".")
     if not text:
         return None
-    if ":" in text:
-        parts = [float(p) for p in text.split(":")]
-        if len(parts) == 2:
-            return parts[0] * 60 + parts[1]
-        if len(parts) == 3:
-            return parts[0] * 3600 + parts[1] * 60 + parts[2]
-    return float(text)
+    try:
+        if ":" in text:
+            parts = [float(p) for p in text.split(":")]
+            if len(parts) == 2:
+                return parts[0] * 60 + parts[1]
+            if len(parts) == 3:
+                return parts[0] * 3600 + parts[1] * 60 + parts[2]
+            raise ValueError(_TIME_FORMAT_MSG)
+        return float(text)
+    except ValueError as exc:
+        if str(exc) == _TIME_FORMAT_MSG:
+            raise
+        raise ValueError(_TIME_FORMAT_MSG) from exc
+
+
+def _source_audio_layout(path):
+    """Keep original channels and sample rate when clipping."""
+    try:
+        import soundfile as sf
+
+        info = sf.info(path)
+        channels = int(info.channels) or 2
+        rate = int(info.samplerate) or 44100
+        return max(1, channels), max(8000, rate)
+    except Exception:
+        pass
+    ffmpeg = ffmpeg_binary()
+    probe = None
+    if ffmpeg:
+        sibling = os.path.join(os.path.dirname(ffmpeg), "ffprobe")
+        if os.path.isfile(sibling):
+            probe = sibling
+    probe = probe or shutil.which("ffprobe")
+    if probe:
+        try:
+            raw = subprocess.check_output(
+                [
+                    probe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_entries",
+                    "stream=channels,sample_rate",
+                    "-of",
+                    "json",
+                    path,
+                ],
+                stderr=subprocess.STDOUT,
+            )
+            import json
+
+            streams = json.loads(raw).get("streams") or []
+            if streams:
+                channels = int(streams[0].get("channels") or 2)
+                rate = int(float(streams[0].get("sample_rate") or 44100))
+                return max(1, channels), max(8000, rate)
+        except Exception:
+            pass
+    return 2, 44100
 
 
 def clip_audio(source_path, start=None, end=None, directory=None):
@@ -289,12 +372,13 @@ def clip_audio(source_path, start=None, end=None, directory=None):
     directory = directory or downloads_dir()
     os.makedirs(directory, exist_ok=True)
     base = os.path.splitext(os.path.basename(source_path))[0]
-    start_tag = int(start_s) if start_s is not None else 0
-    end_tag = int(end_s) if end_s is not None else "fin"
-    dest = os.path.join(directory, f"{base}_{start_tag}-{end_tag}.wav")
+    dest = os.path.join(directory, f"{base}.wav")
+    if os.path.abspath(dest) == os.path.abspath(source_path):
+        dest = os.path.join(directory, f"{base}-recorte.wav")
     ffmpeg = ffmpeg_binary()
     if not ffmpeg:
         raise ValueError("No encuentro ffmpeg para recortar.")
+    channels, rate = _source_audio_layout(source_path)
     cmd = [ffmpeg, "-y", "-loglevel", "error"]
     if start_s is not None:
         cmd.extend(["-ss", str(start_s)])
@@ -304,7 +388,7 @@ def clip_audio(source_path, start=None, end=None, directory=None):
             cmd.extend(["-t", str(end_s - start_s)])
         else:
             cmd.extend(["-to", str(end_s)])
-    cmd.extend(["-ac", "1", "-ar", "24000", dest])
+    cmd.extend(["-ac", str(channels), "-ar", str(rate), "-c:a", "pcm_s16le", dest])
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0 or not os.path.isfile(dest) or os.path.getsize(dest) == 0:
         raise ValueError("No se pudo recortar el audio.")
@@ -319,10 +403,7 @@ def download_audio(url, directory=None):
 def download_video(url, directory=None):
     directory = directory or downloads_dir()
     os.makedirs(directory, exist_ok=True)
-    url = normalize_media_url(url)
-    video_id = extract_youtube_id(url)
-    if not video_id:
-        raise ValueError("Pega un enlace de YouTube.")
+    url, video_id = canonical_youtube_url(url)
     cached = existing_video(video_id, directory)
     if cached:
         return cached, True
@@ -333,10 +414,11 @@ def download_video(url, directory=None):
         with yt_dlp.YoutubeDL(ydl_video_options(directory)) as ydl:
             info = ydl.extract_info(url, download=True)
     except Exception as exc:
-        raise ValueError(
+        raise_youtube_failure(
+            exc,
             "No se pudo descargar el video de YouTube. "
-            "Revisa el enlace e inténtalo de nuevo."
-        ) from exc
+            "Revisa el enlace e inténtalo de nuevo.",
+        )
     info, _ = _playlist_first(info)
     video_id = info.get("id") or video_id
     path = existing_video(video_id, directory)
@@ -347,14 +429,11 @@ def download_video(url, directory=None):
 
 def download_media(url, with_video=True, directory=None):
     """Audio WAV 48 kHz (+ optional MP4). Returns audio, video, reused, note."""
-    url = normalize_media_url(url)
-    if not extract_youtube_id(url):
-        raise ValueError("Pega un enlace de YouTube.")
+    url, cached_id = canonical_youtube_url(url)
 
     directory = directory or downloads_dir()
     os.makedirs(directory, exist_ok=True)
 
-    cached_id = extract_youtube_id(url)
     cached_audio = existing_audio(cached_id, directory)
     cached_video = existing_video(cached_id, directory) if with_video else None
     reused = bool(cached_audio)
@@ -367,10 +446,11 @@ def download_media(url, with_video=True, directory=None):
             with yt_dlp.YoutubeDL(ydl_audio_options(directory)) as ydl:
                 info = ydl.extract_info(url, download=True)
         except Exception as exc:
-            raise ValueError(
+            raise_youtube_failure(
+                exc,
                 "No se pudo descargar el audio de YouTube. "
-                "Revisa el enlace e inténtalo de nuevo."
-            ) from exc
+                "Revisa el enlace e inténtalo de nuevo.",
+            )
         info, note = _playlist_first(info)
         video_id = info.get("id") or cached_id
         if not video_id:

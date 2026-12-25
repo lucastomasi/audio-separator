@@ -41,13 +41,13 @@ class GuiWiringTests(unittest.TestCase):
     def test_event_arity_matches_handlers(self):
         expected = {
             "lock_install_button": (0, 2),
-            "install_rvc_job": (0, 7),
-            "load_demo_bundle": (0, 5),
+            "install_rvc_job": (1, 7),
+            "load_demo_bundle": (0, 7),
             "lock_download_button": (0, 2),
             "audio_downloader": (2, 6),
-            "on_audio_ready": (1, 3),
+            "on_audio_ready": (1, 6),
             "show_vocal_components": (1, 4),
-            "reset_job": (0, 19),
+            "reset_job": (0, 26),
             "lock_clip_button": (0, 2),
             "clip_for_clone": (3, 3),
             "refresh_library_ui": (0, 1),
@@ -59,6 +59,9 @@ class GuiWiringTests(unittest.TestCase):
             "lock_convert_button": (0, 2),
             "rvc_job": (4, 4),
             "_use_recent": (1, 2),
+            "_use_last_vocal": (0, 2),
+            "_refresh_train_recent": (0, 1),
+            "_cancel_jobs": (0, 1),
             "_continue_last": (0, 4),
             "lock_train_button": (0, 2),
             "_on_train": (3, 4),
@@ -83,7 +86,7 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_reset_job_clears_convert_and_join(self):
         out = app_jobs.reset_job()
-        self.assertEqual(len(out), 19)
+        self.assertEqual(len(out), 26)
         self.assertIsNone(out[12])
         self.assertEqual(out[14], "Falta la voz y el instrumental.")
         self.assertFalse(out[15].get("interactive", True))
@@ -91,6 +94,10 @@ class GuiWiringTests(unittest.TestCase):
         self.assertIsNone(out[17])
         self.assertFalse(out[18].get("interactive", True))
         self.assertEqual(out[18].get("value"), "Estimar acordes")
+        self.assertIsNone(out[19])
+        self.assertIsNone(out[21])
+        self.assertEqual(out[24], "")
+        self.assertEqual(out[25], "")
 
 
 class GuiCssTests(unittest.TestCase):

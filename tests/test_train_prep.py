@@ -112,7 +112,7 @@ class TrainJobGateTests(unittest.TestCase):
                                     )
         return bar, prep, train
 
-    def test_channel_mismatch_does_not_train(self):
+    def test_channel_mismatch_warns_but_trains(self):
         path = "/tmp/yt-audio.wav"
         with mock.patch("train_prep.os.path.isfile", return_value=True):
             bar, prep, train = self._job(
@@ -123,11 +123,10 @@ class TrainJobGateTests(unittest.TestCase):
                     "last_audio_path": path,
                 },
             )
-        train.assert_not_called()
-        prep.assert_not_called()
+        train.assert_called_once()
         text = bar[1]["value"] if isinstance(bar[1], dict) else str(bar[1])
         self.assertIn("DotDager", text)
-        self.assertIn("Paro", text)
+        self.assertIn("Sigo igual", text)
 
     def test_matching_channel_trains(self):
         path = "/tmp/yt-audio.wav"

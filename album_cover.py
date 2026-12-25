@@ -6,7 +6,13 @@ import math
 import os
 from pathlib import Path
 
-from exports import copy_to_downloads, unique_path, exports_dir
+from exports import (
+    copy_to_downloads,
+    current_song_stem,
+    song_exports_dir,
+    unique_path,
+    exports_dir,
+)
 
 
 def _hash_color(text: str, salt: int = 0):
@@ -75,7 +81,11 @@ def generate_cover(
         )
 
     if not dest_path:
-        dest_path = unique_path(exports_dir(), "portada.jpg")
+        from app_env import data_dir
+
+        work = os.path.join(data_dir(), "Trabajos", "Portada")
+        os.makedirs(work, exist_ok=True)
+        dest_path = unique_path(work, "portada.jpg")
     os.makedirs(os.path.dirname(os.path.abspath(dest_path)) or ".", exist_ok=True)
     img.save(dest_path, "JPEG", quality=92, optimize=True)
     return os.path.abspath(dest_path)
@@ -103,17 +113,17 @@ def _font(size: int):
 
 
 def save_cover_with_audio(cover_path: str, audio_path: str | None = None) -> str:
-    """Copy cover next to audio in Downloads. Does not re-encode audio."""
+    """Export one cover into the song folder. Root only when there is no audio."""
     if not cover_path or not os.path.isfile(cover_path):
         raise ValueError("No hay portada para guardar.")
-    _, copied = copy_to_downloads([cover_path], ["portada"])
-    saved = copied[0] if copied else cover_path
-    if audio_path and os.path.isfile(audio_path):
-        # Sidecar next to the audio filename in Downloads if possible
-        stem = Path(audio_path).stem
-        dest = unique_path(exports_dir(), f"{stem}_portada.jpg")
-        import shutil
+    import shutil
 
+    if audio_path and os.path.isfile(audio_path):
+        song = current_song_stem(audio_path)
+        directory = song_exports_dir(song)
+        dest = unique_path(directory, f"{song}-portada.jpg")
         shutil.copy2(cover_path, dest)
         return dest
-    return saved
+    dest = unique_path(exports_dir(), "portada.jpg")
+    shutil.copy2(cover_path, dest)
+    return dest

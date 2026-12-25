@@ -22,6 +22,7 @@ class MacosRequirementsTests(unittest.TestCase):
         self.assertIn("torchvision==0.17.2", pins)
         self.assertIn("torchaudio==2.2.2", pins)
         self.assertIn("gradio==6.20.0", pins)
+        self.assertIn("yt-dlp==2026.12.12", pins)
         self.assertIn("scikit-learn", pins)
         self.assertIn("imageio-ffmpeg", pins)
         self.assertTrue(any(p.startswith("huggingface-hub") for p in pins))
@@ -50,6 +51,7 @@ class MacosRequirementsTests(unittest.TestCase):
         pins = _pins(ROOT / "requirements.txt")
         self.assertIn("torch==2.9.1", pins)
         self.assertIn("gradio==6.20.0", pins)
+        self.assertIn("yt-dlp==2026.12.12", pins)
 
     def test_comments_document_the_conflicts(self):
         text = (ROOT / "requirements-macos.txt").read_text(encoding="utf-8")

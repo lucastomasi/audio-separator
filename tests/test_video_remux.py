@@ -34,6 +34,29 @@ class RemuxTests(unittest.TestCase):
                 path = remux_audio_onto_video(video, audio, out)
         self.assertTrue(os.path.isfile(path))
 
+    def test_clip_start_seeks_video_only(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        video = os.path.join(tmp.name, "v.mp4")
+        audio = os.path.join(tmp.name, "a.wav")
+        out = os.path.join(tmp.name, "out.mp4")
+        for path in (video, audio):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+        seen = {}
+
+        def fake_run(cmd, capture_output=True):
+            seen["cmd"] = cmd
+            with open(cmd[-1], "wb") as handle:
+                handle.write(b"mp4")
+            return mock.Mock(returncode=0, stderr=b"")
+
+        with mock.patch("video_remux.ffmpeg_binary", return_value="ffmpeg"):
+            with mock.patch("video_remux.subprocess.run", side_effect=fake_run):
+                remux_audio_onto_video(video, audio, out, clip_start=12.5)
+        self.assertEqual(seen["cmd"][seen["cmd"].index("-ss") + 1], "12.5")
+        self.assertLess(seen["cmd"].index("-ss"), seen["cmd"].index("-i"))
+
     def test_still_image_loops_until_audio_ends(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
