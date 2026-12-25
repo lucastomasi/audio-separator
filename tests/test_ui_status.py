@@ -31,6 +31,11 @@ class UiStatusTests(unittest.TestCase):
         msg = ui_status.fail("test", raw, ui_status.MSG_SEPARATE)
         self.assertEqual(msg, ui_status.MSG_SEPARATE)
 
+    def test_fail_keeps_spanish_ffmpeg_error(self):
+        raw = ValueError("ffmpeg no pudo armar el MP4 del video.")
+        msg = ui_status.fail("test", raw, "No pude descargar.")
+        self.assertEqual(msg, "ffmpeg no pudo armar el MP4 del video.")
+
     def test_status_error_sets_class(self):
         upd = ui_status.status_update(ui_status.KIND_ERROR, "boom")
         classes = upd.get("elem_classes") or upd["elem_classes"]

@@ -92,24 +92,83 @@ class ExportsTests(unittest.TestCase):
         self.assertEqual(exports.recover_derived_song("tema-video"), "tema")
         self.assertEqual(exports.recover_derived_song("tema-acordes"), "tema")
 
-    def test_open_exports_dir_checks_exit_code(self):
+    def test_pretty_path_and_saved_status(self):
+        home = os.path.expanduser("~")
+        folder = os.path.join(home, "Downloads", "Audio Separator", "Mi-Tema")
+        self.assertEqual(
+            exports.pretty_path(folder),
+            "~/Downloads/Audio Separator/Mi-Tema",
+        )
+        note = exports.saved_status(folder, [os.path.join(folder, "Mi-Tema.mp4")])
+        self.assertIn("~/Downloads/Audio Separator/Mi-Tema/", note)
+        self.assertIn("Mi-Tema.mp4", note)
+
+    def test_open_exports_dir_opens_song_folder_when_empty(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         song_dir = os.path.join(tmp.name, "Mi-Cancion")
         os.makedirs(song_dir)
         with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
             with mock.patch.object(exports, "current_song_stem", return_value="Mi-Cancion"):
-                with mock.patch("exports.subprocess.run") as run:
-                    run.return_value = mock.Mock(returncode=0)
-                    opened = exports.open_exports_dir()
+                with mock.patch.object(exports, "sys_platform_is_darwin", return_value=True):
+                    with mock.patch("exports.subprocess.run") as run:
+                        run.return_value = mock.Mock(returncode=0, stderr="", stdout="")
+                        opened, revealed = exports.open_exports_dir()
+        self.assertFalse(revealed)
         self.assertEqual(os.path.realpath(opened), os.path.realpath(song_dir))
         run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["open", os.path.realpath(song_dir)])
+
+    def test_open_exports_dir_reveals_file_on_macos(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        song_dir = os.path.join(tmp.name, "Mi-Cancion")
+        os.makedirs(song_dir)
+        video = os.path.join(song_dir, "Mi-Cancion.mp4")
+        with open(video, "wb") as handle:
+            handle.write(b"mp4")
+        with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
+            with mock.patch.object(exports, "current_song_stem", return_value="Mi-Cancion"):
+                with mock.patch.object(exports, "sys_platform_is_darwin", return_value=True):
+                    with mock.patch(
+                        "library.get_session_meta",
+                        return_value={"last_video_path": video},
+                    ):
+                        with mock.patch("exports.subprocess.run") as run:
+                            run.return_value = mock.Mock(
+                                returncode=0, stderr="", stdout=""
+                            )
+                            opened, revealed = exports.open_exports_dir()
+        self.assertTrue(revealed)
+        self.assertEqual(os.path.realpath(opened), os.path.realpath(video))
+        self.assertEqual(run.call_args.args[0][:2], ["open", "-R"])
+        self.assertEqual(
+            os.path.realpath(run.call_args.args[0][2]), os.path.realpath(video)
+        )
+
+    def test_open_exports_dir_falls_back_to_root(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
+            with mock.patch.object(exports, "current_song_stem", return_value="audio"):
+                with mock.patch.object(exports, "sys_platform_is_darwin", return_value=True):
+                    with mock.patch("exports.subprocess.run") as run:
+                        run.return_value = mock.Mock(returncode=0, stderr="", stdout="")
+                        opened, revealed = exports.open_exports_dir()
+        self.assertFalse(revealed)
+        self.assertEqual(os.path.realpath(opened), os.path.realpath(tmp.name))
+        self.assertEqual(run.call_args.args[0], ["open", tmp.name])
+
+    def test_open_exports_dir_checks_exit_code(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
         with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
             with mock.patch.object(exports, "current_song_stem", return_value="otra"):
-                with mock.patch("exports.subprocess.run") as run:
-                    run.return_value = mock.Mock(returncode=1)
-                    with self.assertRaises(ValueError):
-                        exports.open_exports_dir()
+                with mock.patch.object(exports, "sys_platform_is_darwin", return_value=True):
+                    with mock.patch("exports.subprocess.run") as run:
+                        run.return_value = mock.Mock(returncode=1, stderr="no", stdout="")
+                        with self.assertRaises(ValueError):
+                            exports.open_exports_dir()
 
 
 if __name__ == "__main__":

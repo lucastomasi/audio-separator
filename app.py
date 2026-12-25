@@ -7,7 +7,6 @@ from uvr_runtime import (
     sound_separate,
     unlock_run_button,
 )
-from exports import open_exports_dir
 from ui_widgets import (
     url_media_conf,
     url_button_conf,
@@ -300,14 +299,59 @@ def get_gui():
                                         demo_btn = gr.Button(
                                             "Cargar demo", variant="secondary"
                                         )
+                                        open_song_btn = gr.Button(
+                                            "Abrir carpeta", variant="secondary"
+                                        )
                         with gr.Tab("YouTube"):
-                            with gr.Row(elem_classes=["clip-row"], equal_height=False):
-                                url_media_gui = url_media_conf()
-                                url_button_gui = url_button_conf()
-                            want_video = gr.Checkbox(
-                                True,
-                                label="También bajar el video",
-                            )
+                            with gr.Row(
+                                elem_classes=["desk-split"], equal_height=False
+                            ):
+                                with gr.Column(
+                                    scale=6,
+                                    min_width=280,
+                                    elem_classes=["desk-pane", "desk-controls"],
+                                ):
+                                    with gr.Row(
+                                        elem_classes=["yt-download-row", "clip-row"],
+                                        equal_height=False,
+                                    ):
+                                        url_media_gui = url_media_conf()
+                                        url_button_gui = url_button_conf()
+                                    want_video = gr.Checkbox(
+                                        True,
+                                        label="También bajar el video",
+                                    )
+                                    gr.Markdown(
+                                        "El audio y el video quedan en "
+                                        "`~/Downloads/Audio Separator/<canción>/`.",
+                                        elem_classes=["hint"],
+                                    )
+                                    with gr.Row(elem_classes=["action-row"]):
+                                        open_yt_folder_btn = gr.Button(
+                                            "Abrir carpeta",
+                                            variant="secondary",
+                                        )
+                                with gr.Column(
+                                    scale=6,
+                                    min_width=280,
+                                    elem_classes=["desk-pane", "desk-results"],
+                                ):
+                                    yt_video = gr.Video(
+                                        label="Video descargado",
+                                        interactive=False,
+                                        buttons=[],
+                                        elem_id="yt-video",
+                                        height=240,
+                                    )
+                                    yt_files = out_file(
+                                        "Archivos de YouTube", file_count="multiple"
+                                    )
+                                    yt_save_hint = gr.Markdown(
+                                        "Todavía no hay archivos de YouTube. "
+                                        "Cuando descargues, van a "
+                                        "`~/Downloads/Audio Separator/<canción>/`.",
+                                        elem_classes=["hint"],
+                                    )
 
             with gr.Tab("2 Separar", id="separar"):
                 with gr.Group(elem_classes=["step"]):
@@ -435,12 +479,13 @@ def get_gui():
                                 background_out = out_audio("Instrumental")
                             output_base = output_conf()
                             gr.Markdown(
-                                "Salida en Descargas. Usá **Mostrar en Finder** (no el ícono ↓).",
+                                "Salida en `~/Downloads/Audio Separator/<canción>/`. "
+                                "Usá **Abrir carpeta** (no el ícono ↓).",
                                 elem_classes=["hint"],
                             )
                             with gr.Row(elem_classes=["action-row"]):
                                 open_folder_btn = gr.Button(
-                                    "Mostrar en Finder", variant="secondary"
+                                    "Abrir carpeta", variant="secondary"
                                 )
 
             with gr.Tab("3 Convertir", id="convertir"):
@@ -520,7 +565,7 @@ def get_gui():
                             rvc_audio = out_audio("Voz convertida")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_rvc_btn = gr.Button(
-                                    "Mostrar en Finder", variant="secondary"
+                                    "Abrir carpeta", variant="secondary"
                                 )
                             with gr.Accordion("Si no trajo la voz", open=False):
                                 use_sep_btn = gr.Button(
@@ -602,7 +647,7 @@ def get_gui():
                             remix_file = out_file("Archivo unido")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_join_btn = gr.Button(
-                                    "Mostrar en Finder", variant="secondary"
+                                    "Abrir carpeta", variant="secondary"
                                 )
                             with gr.Accordion("Video y portada", open=False):
                                 with gr.Row(elem_classes=["field-row"]):
@@ -657,6 +702,10 @@ def get_gui():
                                     type="filepath",
                                     buttons=[],
                                 )
+                                with gr.Row(elem_classes=["action-row"]):
+                                    open_remux_btn = gr.Button(
+                                        "Abrir carpeta", variant="secondary"
+                                    )
 
             with gr.Tab("Cambiar letra", id="letra"):
                 with gr.Group(elem_classes=["step"]):
@@ -783,7 +832,7 @@ def get_gui():
                             lyric_file = out_file("Archivo descargable")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_lyric_btn = gr.Button(
-                                    "Mostrar en Finder", variant="secondary"
+                                    "Abrir carpeta", variant="secondary"
                                 )
 
             with gr.Tab("Acordes", id="acordes"):
@@ -812,7 +861,7 @@ def get_gui():
                     chords_file = out_file("Texto en Descargas")
                     with gr.Row(elem_classes=["action-row"]):
                         open_chords_btn = gr.Button(
-                            "Mostrar en Finder", variant="secondary"
+                            "Abrir carpeta", variant="secondary"
                         )
 
             with gr.Tab("Entrenar", id="entrenar") as entrenar_tab:
@@ -1009,7 +1058,16 @@ def get_gui():
         download_event = download_lock.then(
             audio_downloader,
             [url_media_gui, want_video],
-            [aud, last_video, button_base, status, url_button_gui, chords_btn],
+            [
+                aud,
+                last_video,
+                button_base,
+                status,
+                url_button_gui,
+                chords_btn,
+                yt_save_hint,
+                yt_files,
+            ],
             show_progress="full",
             concurrency_limit=1,
         )
@@ -1019,10 +1077,17 @@ def get_gui():
             remux_video_in,
             show_progress="hidden",
         )
+        last_video.change(
+            lambda p: p,
+            last_video,
+            yt_video,
+            show_progress="hidden",
+        )
         aud.change(
             on_audio_ready,
             aud,
             [aud, button_base, status, chords_btn, last_video, remux_video_in],
+            show_progress="hidden",
         )
         stem_gui.change(
             show_vocal_components,
@@ -1040,15 +1105,19 @@ def get_gui():
             background_acc,
         )
         def _open_folder():
-            from ui_status import KIND_ERROR, KIND_OK, status_update
+            from app_jobs import open_folder_status
 
-            try:
-                directory = open_exports_dir()
-            except Exception as error:
-                return status_update(KIND_ERROR, str(error) or "No pude abrir la carpeta.")
-            return status_update(KIND_OK, f"Carpeta abierta: {directory}")
+            return open_folder_status()
 
         open_folder_btn.click(
+            _open_folder,
+            outputs=[status],
+        )
+        open_song_btn.click(
+            _open_folder,
+            outputs=[status],
+        )
+        open_yt_folder_btn.click(
             _open_folder,
             outputs=[status],
         )
@@ -1057,6 +1126,10 @@ def get_gui():
             outputs=[status],
         )
         open_join_btn.click(
+            _open_folder,
+            outputs=[status],
+        )
+        open_remux_btn.click(
             _open_folder,
             outputs=[status],
         )
@@ -1105,6 +1178,8 @@ def get_gui():
                 lyric_final_out,
                 lyric_file,
                 lyric_btn,
+                yt_files,
+                yt_save_hint,
             ],
         )
         clip_lock = clip_btn.click(

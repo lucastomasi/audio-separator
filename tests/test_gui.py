@@ -44,10 +44,11 @@ class GuiWiringTests(unittest.TestCase):
             "install_rvc_job": (1, 7),
             "load_demo_bundle": (0, 7),
             "lock_download_button": (0, 2),
-            "audio_downloader": (2, 6),
+            "audio_downloader": (2, 8),
+            "_open_folder": (0, 1),
             "on_audio_ready": (1, 6),
             "show_vocal_components": (1, 4),
-            "reset_job": (0, 34),
+            "reset_job": (0, 36),
             "lock_clip_button": (0, 2),
             "clip_for_clone": (3, 3),
             "refresh_library_ui": (0, 1),
@@ -83,6 +84,27 @@ class GuiWiringTests(unittest.TestCase):
                 seen[name] = (len(fn.inputs or []), len(fn.outputs or []))
         self.assertEqual(seen, expected)
 
+    def test_youtube_download_wires_video_outputs_in_order(self):
+        text = (ROOT / "app.py").read_text(encoding="utf-8")
+        self.assertIn("[url_media_gui, want_video]", text)
+        block = text.split("audio_downloader,", 1)[1]
+        outputs = block.split("show_progress", 1)[0]
+        for name in (
+            "aud",
+            "last_video",
+            "button_base",
+            "status",
+            "url_button_gui",
+            "chords_btn",
+            "yt_save_hint",
+            "yt_files",
+        ):
+            self.assertIn(name, outputs)
+        self.assertLess(outputs.index("aud"), outputs.index("last_video"))
+        self.assertLess(outputs.index("last_video"), outputs.index("yt_save_hint"))
+        self.assertLess(text.index("También bajar el video"), text.index("Video descargado"))
+        self.assertIn("Abrir carpeta", text)
+
     def test_no_tts_handlers(self):
         names = {fn.fn.__name__ for fn in self.demo.fns.values() if fn.fn}
         self.assertNotIn("tts_rvc_job", names)
@@ -90,7 +112,9 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_reset_job_clears_convert_and_join(self):
         out = app_jobs.reset_job()
-        self.assertEqual(len(out), 34)
+        self.assertEqual(len(out), 36)
+        self.assertIsNone(out[34])
+        self.assertIn("Audio Separator", out[35])
         self.assertIsNone(out[12])
         self.assertEqual(out[14], "Falta la voz y el instrumental.")
         self.assertFalse(out[15].get("interactive", True))
@@ -112,6 +136,7 @@ class GuiCssTests(unittest.TestCase):
         self.assertIn("#chords-btn button", css)
         self.assertIn("#run-btn button", css)
         self.assertNotIn("#install-btn button", css)
+        self.assertIn(".yt-download-row", css)
 
 
 class GuiHeadlessCopyTests(unittest.TestCase):
@@ -161,6 +186,10 @@ class GuiHeadlessCopyTests(unittest.TestCase):
         self.assertNotIn("tts-rvc-btn", text)
         self.assertNotIn("ElevenLabs", text)
         self.assertIn("job-status", text)
+        self.assertIn("También bajar el video", text)
+        self.assertIn("Abrir carpeta", text)
+        self.assertIn("Video descargado", text)
+        self.assertIn("~/Downloads/Audio Separator/", text)
 
 
 if __name__ == "__main__":

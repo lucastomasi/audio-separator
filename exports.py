@@ -29,6 +29,30 @@ def exports_dir():
     return os.path.realpath(path)
 
 
+def pretty_path(path):
+    """User-facing path with ~ for the home folder."""
+    if not path:
+        return "~/Downloads/Audio Separator"
+    real = os.path.abspath(str(path))
+    home = os.path.abspath(os.path.expanduser("~"))
+    if real == home:
+        return "~"
+    prefix = home + os.sep
+    if real.startswith(prefix):
+        return "~/" + real[len(prefix) :].replace("\\", "/")
+    return real.replace("\\", "/")
+
+
+def saved_status(directory, copied=None, prefix=""):
+    """Readable save location plus file names."""
+    folder = pretty_path(directory)
+    names = [os.path.basename(item) for item in (copied or []) if item]
+    lead = f"{prefix} " if prefix else ""
+    if names:
+        return f"{lead}Guardado en {folder}/: {', '.join(names)}".strip()
+    return f"{lead}Guardado en {folder}/".strip()
+
+
 def song_exports_dir(song=None):
     """One folder per song under Downloads/Audio Separator/<song>/."""
     root = exports_dir()
@@ -176,7 +200,75 @@ def copy_to_downloads(file_paths, labels, song=None):
     return directory, copied
 
 
-def open_exports_dir(song=None):
+_PARTIAL_SUFFIXES = (".part", ".ytdl", ".temp", ".tmp", ".crdownload")
+
+
+def latest_export_file(directory):
+    """Newest finished file in an export folder, ignoring partials and symlinks."""
+    if not directory or not os.path.isdir(directory):
+        return None
+    newest = None
+    newest_mtime = None
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    root = os.path.realpath(directory)
+    for name in names:
+        if not name or name.startswith("."):
+            continue
+        lower = name.lower()
+        if lower.endswith(_PARTIAL_SUFFIXES):
+            continue
+        path = os.path.join(directory, name)
+        try:
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            real = os.path.realpath(path)
+            if not is_inside(real, root) or not os.path.isfile(real):
+                continue
+            if os.path.getsize(real) <= 0:
+                continue
+            mtime = os.path.getmtime(real)
+        except (OSError, ValueError):
+            continue
+        if newest_mtime is None or mtime >= newest_mtime:
+            newest_mtime = mtime
+            newest = real
+    return newest
+
+
+def _session_reveal_file(directory):
+    """Prefer the current song's exported audio or video when it lives in *directory*."""
+    try:
+        import library
+
+        meta = library.get_session_meta() or {}
+    except Exception:
+        return None
+    for key in ("last_video_path", "last_audio_path"):
+        candidate = meta.get(key)
+        if not candidate or not os.path.isfile(str(candidate)):
+            continue
+        real = os.path.realpath(candidate)
+        if is_inside(real, directory):
+            return real
+    return None
+
+
+def _open_in_file_manager(args):
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=15)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise ValueError(detail or "No pude abrir la carpeta de la canción.")
+    return proc
+
+
+def open_exports_dir(song=None, reveal=None):
+    """Open the song folder, or reveal a concrete file in Finder on macOS.
+
+    Returns (path, revealed). Falls back to ~/Downloads/Audio Separator/.
+    """
     root = exports_dir()
     directory = root
     stem = export_stem(song) if song else ""
@@ -189,11 +281,41 @@ def open_exports_dir(song=None):
         candidate = os.path.join(root, stem)
         if os.path.isdir(candidate):
             directory = os.path.realpath(candidate)
-    opener = "open" if sys_platform_is_darwin() else "xdg-open"
-    proc = subprocess.run([opener, directory], capture_output=True)
-    if proc.returncode != 0:
-        raise ValueError("No pude abrir la carpeta de la canción.")
-    return directory
+        elif reveal and os.path.isfile(str(reveal)):
+            parent = os.path.dirname(os.path.realpath(reveal))
+            if is_inside(parent, root) and os.path.isdir(parent):
+                directory = parent
+
+    target_file = None
+    if reveal and os.path.isfile(str(reveal)):
+        real_reveal = os.path.realpath(reveal)
+        if is_inside(real_reveal, root):
+            target_file = real_reveal
+            parent = os.path.dirname(real_reveal)
+            if os.path.isdir(parent):
+                directory = parent
+    if target_file is None:
+        target_file = _session_reveal_file(directory) or latest_export_file(directory)
+
+    if sys_platform_is_darwin():
+        if target_file:
+            try:
+                _open_in_file_manager(["open", "-R", target_file])
+                return target_file, True
+            except ValueError:
+                pass
+        _open_in_file_manager(["open", directory])
+        return directory, False
+
+    opener = "xdg-open"
+    if target_file:
+        try:
+            _open_in_file_manager([opener, directory])
+            return target_file, True
+        except ValueError:
+            pass
+    _open_in_file_manager([opener, directory])
+    return directory, False
 
 
 def sys_platform_is_darwin():

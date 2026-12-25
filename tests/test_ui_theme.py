@@ -190,7 +190,8 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertIn('gr.Accordion("Ajustes de mezcla"', self.app)
         self.assertIn("Tono (semitonos)", self.app)
         self.assertIn("Cancelar", self.app)
-        self.assertIn("Mostrar en Finder", self.app)
+        self.assertIn("Abrir carpeta", self.app)
+        self.assertGreaterEqual(self.app.count("Abrir carpeta"), 6)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,9 @@ from exports import (
     export_label,
     export_stem,
     open_exports_dir,
+    pretty_path,
+    saved_status,
+    song_exports_dir,
     song_stem,
 )
 from uvr_runtime import (
@@ -212,8 +215,49 @@ def install_rvc_job(current_aud=None, progress=gr.Progress()):
 def lock_download_button():
     return (
         gr.update(interactive=False, value="Descargando…"),
-        status_update(KIND_RUN, "Descargando audio…"),
+        status_update(KIND_RUN, "Descargando de YouTube…"),
     )
+
+
+def open_folder_status(reveal=None):
+    """Open the current song folder. Never raises into Gradio."""
+    try:
+        shown, revealed = open_exports_dir(reveal=reveal)
+    except Exception as error:
+        return _err(
+            "open_folder",
+            error,
+            "No pude abrir la carpeta.",
+        )
+    pretty = pretty_path(shown)
+    if revealed:
+        return _ok(f"Mostrando en Finder: {pretty}")
+    return _ok(f"Carpeta abierta: {pretty}")
+
+
+def export_youtube_files(audio_path, video_path, song):
+    """Copy YouTube WAV/MP4 into ~/Downloads/Audio Separator/<canción>/."""
+    paths = []
+    labels = []
+    stem = export_stem(song) or "audio"
+    if audio_path and os.path.isfile(audio_path):
+        paths.append(audio_path)
+        labels.append(stem)
+    if video_path and os.path.isfile(video_path):
+        paths.append(video_path)
+        labels.append(stem)
+    if not paths:
+        return song_exports_dir(song), [], audio_path, video_path
+    directory, copied = copy_to_downloads(paths, labels, song=song)
+    audio_saved = audio_path
+    video_saved = video_path
+    audio_copied = [item for item in copied if item.lower().endswith((".wav", ".flac", ".m4a", ".mp3"))]
+    video_copied = [item for item in copied if item.lower().endswith((".mp4", ".mkv", ".webm", ".mov"))]
+    if audio_copied:
+        audio_saved = audio_copied[0]
+    if video_copied:
+        video_saved = video_copied[0]
+    return directory, copied, audio_saved, video_saved
 
 
 def unlock_download_button():
@@ -324,10 +368,13 @@ def persist_audio_file(path, orig_name=None):
         return None
     import shutil
     from youtube_lib import downloads_dir
+    from exports import exports_dir, is_inside
 
     dest_dir = downloads_dir()
     real = os.path.realpath(path)
     if real.startswith(os.path.realpath(dest_dir) + os.sep):
+        return os.path.abspath(path)
+    if is_inside(real, exports_dir()):
         return os.path.abspath(path)
     name = os.path.basename(str(orig_name or path).replace("\\", "/")) or "audio.wav"
     dest = os.path.join(dest_dir, name)
@@ -406,7 +453,6 @@ def clear_song_session(*, boot_empty=True):
 
 def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     unlock = unlock_download_button()
-    empty_video = None
     if IS_ZERO_GPU and url_media and "youtube.com" in url_media:
         gr.Info("Esta opción no está disponible en Hugging Face.")
         return (
@@ -416,9 +462,13 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
             _ok("YouTube no está disponible aquí."),
             unlock,
             gr.update(),
+            gr.update(),
+            gr.update(),
         )
     from youtube_lib import download_media, identity_line, probe_youtube
 
+    video_error = None
+    video_path = None
     try:
         ident = probe_youtube(url_media)
         line = identity_line(ident["channel"], ident["title"], ident["id"])
@@ -431,31 +481,82 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         except Exception:
             pass
         path, video_path, reused, note = download_media(
-            url_media, with_video=bool(with_video)
+            url_media, with_video=False
         )
+        video_error = None
+        if with_video:
+            try:
+                progress(0.55, desc="Descargando video MP4…")
+            except Exception:
+                pass
+            from youtube_lib import download_video
+
+            try:
+                video_path, _video_reused = download_video(url_media)
+            except ValueError as error:
+                video_path = None
+                video_error = error
+            except Exception as error:
+                video_path = None
+                video_error = error
         try:
             progress(0.85, desc="Preparando WAV 48 kHz…")
         except Exception:
             pass
     except ValueError as error:
-        return _keep(), _keep(), gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
+        return (
+            _keep(),
+            _keep(),
+            gr.update(),
+            _err("audio_downloader", error, "No pude descargar."),
+            unlock,
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
     except Exception as error:
-        return _keep(), _keep(), gr.update(), _err("audio_downloader", error, "No pude descargar."), unlock, gr.update()
+        return (
+            _keep(),
+            _keep(),
+            gr.update(),
+            _err("audio_downloader", error, "No pude descargar."),
+            unlock,
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
+    song = export_stem(ident["title"])
+    try:
+        export_dir, copied, path, video_path = export_youtube_files(
+            path, video_path, song
+        )
+    except Exception:
+        export_dir, copied = song_exports_dir(song), []
     if reused:
         status = "Audio (WAV 48 kHz) ya estaba. Listo para separar."
     else:
         status = "Audio WAV 48 kHz listo. Extraé y Separá."
     if video_path:
-        status += " Video MP4 también listo para remux."
+        status += " Video MP4 también listo."
     elif with_video:
-        status += " (sin video)"
+        detail = ""
+        if video_error is not None:
+            from ui_status import fail
+
+            detail = fail(
+                "audio_downloader_video",
+                video_error,
+                "No se pudo descargar el video de YouTube.",
+            )
+        status += f" {detail or 'No se pudo descargar el video de YouTube.'}"
     if note:
         status = f"{note} {status}"
-    status = f"{line}. {status}"
+    status = f"{line}. {status} {saved_status(export_dir, copied)}"
+    save_hint = saved_status(export_dir, copied)
     try:
         remember_song(
             path,
-            stem=export_stem(ident["title"]),
+            stem=song,
             clip_start=0,
             video_path=video_path,
             youtube={
@@ -468,7 +569,22 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         cleanup_work_temps()
     except Exception:
         pass
-    return path, video_path, unlock_run_button(), _ok(status), unlock, _chords_button_for_audio(path)
+    video_out = video_path if video_path else None
+    files_out = copied or None
+    return (
+        path,
+        video_out,
+        unlock_run_button(),
+        (
+            _ok(status)
+            if (video_path or not with_video)
+            else status_update(KIND_ERROR, status)
+        ),
+        unlock,
+        _chords_button_for_audio(path),
+        save_hint,
+        files_out,
+    )
 
 
 def clip_for_clone(source_path, start, end):
@@ -486,7 +602,15 @@ def clip_for_clone(source_path, start, end):
         saved = copied[0] if copied else path
         start_s = parse_seconds(start) or 0
         remember_song(saved, stem=song, clip_start=start_s)
-        return saved, _ok(f"Recorte listo ({start}–{end})."), unlock
+        folder = os.path.dirname(saved) if saved else song_exports_dir(song)
+        return (
+            saved,
+            _ok(
+                f"Recorte listo ({start}–{end}). "
+                f"{saved_status(folder, [saved] if saved else [])}"
+            ),
+            unlock,
+        )
     except ValueError as error:
         return _keep(), _err("clip_for_clone", error, "No pude recortar."), unlock
     except Exception as error:
@@ -505,9 +629,9 @@ def on_audio_ready(audio_value):
 
             meta = library.get_session_meta()
             last = meta.get("last_audio_path")
-            same = last and os.path.isfile(str(path)) and os.path.abspath(
+            same = last and os.path.isfile(str(path)) and os.path.realpath(
                 str(path)
-            ) == os.path.abspath(str(last))
+            ) == os.path.realpath(str(last))
             if not same:
                 persisted = persist_audio_file(audio_value, orig_name=orig) or path
                 remember_song(
@@ -521,12 +645,12 @@ def on_audio_ready(audio_value):
         except Exception:
             pass
         return (
-            path,
+            gr.update() if same else path,
             unlock_run_button(),
-            _ok(READY_STATUS),
+            gr.update() if same else _ok(READY_STATUS),
             _chords_button_for_audio(path),
-            None if not same else _keep(),
-            None if not same else _keep(),
+            _keep() if same else None,
+            _keep() if same else None,
         )
     return (
         _keep(),
@@ -575,6 +699,12 @@ def reset_job():
         None,
         None,
         gr.update(interactive=True, value="Cambiar letra"),
+        None,
+        (
+            "Todavía no hay archivos de YouTube. "
+            "Cuando descargues, van a "
+            "`~/Downloads/Audio Separator/<canción>/`."
+        ),
     )
 
 
@@ -817,7 +947,8 @@ def rvc_job(
             out_path,
             out_path,
             _ok(
-                f"Melodía: {name}. Voz: {model_name}. Índice: {index_bit}."
+                f"Melodía: {name}. Voz: {model_name}. Índice: {index_bit}. "
+                f"{saved_status(os.path.dirname(out_path), [out_path])}"
             ),
             unlock,
         )
@@ -872,7 +1003,7 @@ def remix_job(
         return (
             saved,
             saved,
-            _ok(f"Pistas unidas ({fmt}). Archivo en {export_dir}"),
+            _ok(f"Pistas unidas ({fmt}). {saved_status(export_dir, copied)}"),
             unlock,
         )
     except ValueError as error:
@@ -919,7 +1050,8 @@ def remux_job(video_path, audio_path, progress=gr.Progress()):
             note = "Imagen + audio (AAC 320k)."
         else:
             note = "Video + audio nuevo (AAC 320k, video copy)."
-        return saved, _ok(note)
+        folder = os.path.dirname(saved) if saved else song_exports_dir(song)
+        return saved, _ok(f"{note} {saved_status(folder, [saved] if saved else [])}")
     except ValueError as error:
         return _keep(), _err("remux_job", error, MSG_REMUX)
     except Exception as error:
@@ -955,7 +1087,7 @@ def chords_job(audio_path, progress=gr.Progress()):
             return (
                 text,
                 saved,
-                _ok(f"Listo. El texto está en {export_dir}."),
+                _ok(f"Listo. {saved_status(export_dir, copied)}"),
                 unlock,
             )
         finally:
@@ -988,7 +1120,9 @@ def cover_job(title, artist, audio_path, artistic):
             cover = generate_cover(title or "Audio Separator", artist or "", artistic=bool(artistic))
         saved = save_cover_with_audio(cover, audio_path)
         used = "Gemini" if cover and "portada_gemini" in cover else "local"
-        return saved, _ok(f"Portada lista ({used}).{gemini_note}")
+        folder = os.path.dirname(saved) if saved else None
+        extra = f" {saved_status(folder, [saved])}" if saved else ""
+        return saved, _ok(f"Portada lista ({used}).{gemini_note}{extra}")
     except ValueError as error:
         return _keep(), _err("cover_job", error, MSG_COVER)
     except Exception as error:
@@ -1124,7 +1258,7 @@ def lyric_job(
             voice_saved,
             final_saved,
             final_saved,
-            _ok(f"Letra nueva lista. Archivos en {export_dir}"),
+            _ok(f"Letra nueva lista. {saved_status(export_dir, copied)}"),
             unlock,
         )
     except ValueError as error:
