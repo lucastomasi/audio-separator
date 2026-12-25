@@ -24,14 +24,16 @@ class ExportsTests(unittest.TestCase):
 
     def test_export_label_uses_song_and_role(self):
         self.assertEqual(exports.export_stem("/tmp/gradio/x/pibe-voz.wav"), "pibe-voz")
-        self.assertEqual(exports.song_stem("/tmp/pibe-voz.wav"), "pibe")
-        self.assertEqual(exports.song_stem("/tmp/pibe-instrumental.wav"), "pibe")
+        self.assertEqual(exports.song_stem("/tmp/pibe-voz.wav"), "pibe-voz")
+        self.assertEqual(exports.song_stem("/tmp/live-video.mp4"), "live-video")
+        self.assertEqual(exports.recover_derived_song("pibe-voz"), "pibe")
+        self.assertEqual(exports.recover_derived_song("pibe-voz-Palandri"), "pibe")
         self.assertEqual(
-            exports.export_label(exports.song_stem("pibe-voz.wav"), "voz", "Palandri"),
+            exports.export_label("pibe", "voz", "Palandri"),
             "pibe-voz-Palandri",
         )
         self.assertEqual(
-            exports.export_label(exports.song_stem("pibe-instrumental.wav"), "unir"),
+            exports.export_label("pibe", "unir"),
             "pibe-unir",
         )
         self.assertEqual(
@@ -84,9 +86,30 @@ class ExportsTests(unittest.TestCase):
         self.assertEqual(os.path.basename(copied[0]), "pibe-voz.wav")
         self.assertTrue(os.path.isfile(copied[0]))
 
-    def test_song_stem_strips_video_and_acordes(self):
-        self.assertEqual(exports.song_stem("tema-video.mp4"), "tema")
-        self.assertEqual(exports.song_stem("tema-acordes.txt"), "tema")
+    def test_song_stem_keeps_original_video_suffix(self):
+        self.assertEqual(exports.song_stem("tema-video.mp4"), "tema-video")
+        self.assertEqual(exports.song_stem("tema-acordes.txt"), "tema-acordes")
+        self.assertEqual(exports.recover_derived_song("tema-video"), "tema")
+        self.assertEqual(exports.recover_derived_song("tema-acordes"), "tema")
+
+    def test_open_exports_dir_checks_exit_code(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        song_dir = os.path.join(tmp.name, "Mi-Cancion")
+        os.makedirs(song_dir)
+        with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
+            with mock.patch.object(exports, "current_song_stem", return_value="Mi-Cancion"):
+                with mock.patch("exports.subprocess.run") as run:
+                    run.return_value = mock.Mock(returncode=0)
+                    opened = exports.open_exports_dir()
+        self.assertEqual(os.path.realpath(opened), os.path.realpath(song_dir))
+        run.assert_called_once()
+        with mock.patch.object(exports, "exports_dir", return_value=tmp.name):
+            with mock.patch.object(exports, "current_song_stem", return_value="otra"):
+                with mock.patch("exports.subprocess.run") as run:
+                    run.return_value = mock.Mock(returncode=1)
+                    with self.assertRaises(ValueError):
+                        exports.open_exports_dir()
 
 
 if __name__ == "__main__":

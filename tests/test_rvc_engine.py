@@ -62,9 +62,13 @@ class RvcEngineTests(unittest.TestCase):
                                 "copy_to_downloads",
                                 return_value=(tmp.name, [out]),
                             ) as copied:
-                                result = rvc_engine.convert_voice(
-                                    audio, model, index_path="/tmp/model.index"
-                                )
+                                with mock.patch(
+                                    "library.get_session_meta",
+                                    return_value={"last_song_stem": "pibe"},
+                                ):
+                                    result = rvc_engine.convert_voice(
+                                        audio, model, index_path="/tmp/model.index"
+                                    )
         self.assertEqual(result, out)
         infer.assert_called_once()
         self.assertEqual(infer.call_args[0][0], audio)

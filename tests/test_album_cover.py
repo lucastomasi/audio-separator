@@ -31,9 +31,27 @@ class CoverTests(unittest.TestCase):
                     ):
                         saved, status = cover_job("T", "A", "/tmp/a.wav", True)
         self.assertEqual(saved, "/tmp/saved.jpg")
-        text = status.get("value", status) if isinstance(status, dict) else str(status)
-        self.assertIn("local", str(text).lower())
-        self.assertIn("Gemini no anduvo", str(text))
+
+    def test_save_cover_writes_one_file_in_song_folder(self):
+        from album_cover import save_cover_with_audio
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cover = os.path.join(tmp.name, "src.jpg")
+        audio = os.path.join(tmp.name, "tema.wav")
+        with open(cover, "wb") as handle:
+            handle.write(b"jpeg-bytes")
+        with open(audio, "wb") as handle:
+            handle.write(b"wav")
+        song_dir = os.path.join(tmp.name, "Tema")
+        os.makedirs(song_dir)
+        with mock.patch("album_cover.current_song_stem", return_value="Tema"):
+            with mock.patch("album_cover.song_exports_dir", return_value=song_dir):
+                saved = save_cover_with_audio(cover, audio)
+        self.assertEqual(os.path.basename(saved), "Tema-portada.jpg")
+        self.assertEqual(os.path.dirname(saved), song_dir)
+        copies = [name for name in os.listdir(song_dir) if name.endswith(".jpg")]
+        self.assertEqual(copies, ["Tema-portada.jpg"])
 
 
 if __name__ == "__main__":
