@@ -34,7 +34,6 @@ DEFAULT_CAN = "/opt/audio-separator-models"
 # Relative paths inside the HF repo → local names under library/models/rvc/
 # Each local name → candidate paths inside the HF repo (first that exists wins).
 HF_FILE_CANDIDATES = {
-    "hubert_base.pt": ("hubert_base.pt",),
     "rmvpe.pt": ("rmvpe.pt", "rmvpe/rmvpe.pt", "assets/rmvpe/rmvpe.pt"),
     "f0G40k.pth": (
         "pretrained_v2/f0G40k.pth",
@@ -104,10 +103,6 @@ def missing_rvc_assets() -> list[str]:
     missing = []
     for local in HF_FILE_CANDIDATES:
         path = root / local
-        if local == "hubert_base.pt":
-            if not _hubert_pt_is_fairseq(path):
-                missing.append(local)
-            continue
         if not path.is_file() or path.stat().st_size == 0:
             missing.append(local)
     hubert_dir = root / "hubert_base"
@@ -345,20 +340,9 @@ def install_rvc_assets(log=None) -> list[str]:
 
     def _fetch_named(local_name: str, candidates: tuple) -> str | None:
         dest = root / local_name
-        if local_name == "hubert_base.pt" and _hubert_pt_is_fairseq(dest):
-            _log(f"OK {local_name} (fairseq)")
-            return None
-        if (
-            local_name != "hubert_base.pt"
-            and dest.is_file()
-            and dest.stat().st_size > 0
-        ):
+        if dest.is_file() and dest.stat().st_size > 0:
             _log(f"OK {local_name}")
             return None
-        if local_name == "hubert_base.pt" and dest.is_file():
-            bad = dest.with_suffix(dest.suffix + ".invalid")
-            _log(f"hubert_base.pt no es fairseq; renombro a {bad.name}")
-            dest.replace(bad)
         last_err = None
         for repo_file in candidates:
             try:

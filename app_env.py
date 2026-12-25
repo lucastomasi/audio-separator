@@ -79,3 +79,21 @@ def vc_python() -> str:
 
 def vc_root() -> str:
     return os.path.join(home(), "third_party", "vc")
+
+
+def path_is_writable(path: str) -> bool:
+    """True when we can create files in *path* (repo checkout, not /Applications)."""
+    if not path:
+        return False
+    probe_dir = path if os.path.isdir(path) else os.path.dirname(path) or path
+    if not os.path.isdir(probe_dir):
+        parent = os.path.dirname(probe_dir)
+        return bool(parent) and os.access(parent, os.W_OK)
+    return os.access(probe_dir, os.W_OK)
+
+
+def rvc_work_dir() -> str:
+    """Writable RVC logs/weights/indices. Never the read-only .app tree."""
+    path = os.path.join(data_dir(), "RVC")
+    os.makedirs(path, exist_ok=True)
+    return path

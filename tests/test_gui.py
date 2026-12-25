@@ -47,7 +47,7 @@ class GuiWiringTests(unittest.TestCase):
             "audio_downloader": (2, 6),
             "on_audio_ready": (1, 6),
             "show_vocal_components": (1, 4),
-            "reset_job": (0, 26),
+            "reset_job": (0, 34),
             "lock_clip_button": (0, 2),
             "clip_for_clone": (3, 3),
             "refresh_library_ui": (0, 1),
@@ -57,7 +57,11 @@ class GuiWiringTests(unittest.TestCase):
             "load_support_weights": (4, 1),
             "_pull_separated": (1, 2),
             "lock_convert_button": (0, 2),
-            "rvc_job": (4, 4),
+            "rvc_job": (5, 4),
+            "lock_lyric_button": (0, 2),
+            "lyric_job": (13, 5),
+            "lock_tts_install_button": (0, 2),
+            "install_tts_job": (0, 4),
             "_use_recent": (1, 2),
             "_use_last_vocal": (0, 2),
             "_refresh_train_recent": (0, 1),
@@ -86,7 +90,7 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_reset_job_clears_convert_and_join(self):
         out = app_jobs.reset_job()
-        self.assertEqual(len(out), 26)
+        self.assertEqual(len(out), 34)
         self.assertIsNone(out[12])
         self.assertEqual(out[14], "Falta la voz y el instrumental.")
         self.assertFalse(out[15].get("interactive", True))
@@ -145,6 +149,7 @@ class GuiHeadlessCopyTests(unittest.TestCase):
             "2 Separar",
             "3 Convertir",
             "4 Unir",
+            "Cambiar letra",
             "Acordes",
             "Entrenar",
             "Ajustes",

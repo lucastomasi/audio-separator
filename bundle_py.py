@@ -34,4 +34,7 @@ BUNDLE_PY = (
     "gemini_cover.py",
     "bundle_py.py",
     "pwa_server.py",
+    "cpu_threads.py",
+    "tts_clone.py",
+    "lyric_swap.py",
 )

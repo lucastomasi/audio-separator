@@ -80,14 +80,39 @@ def _replace_with_link(src, dest):
         shutil.copy2(src, dest)
 
 
+def _package_writable(path):
+    from app_env import path_is_writable
+
+    return path_is_writable(path)
+
+
+def apply_support_env(hubert=None, rmvpe=None):
+    """Publish HuBERT / RMVPE locations for the isolated worker."""
+    if hubert:
+        os.environ["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
+    if rmvpe:
+        os.environ["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+    return hubert, rmvpe
+
+
 def sync_support_into_applio():
-    """Point Applio at library HuBERT / RMVPE. Never download."""
+    """Point Applio at library HuBERT / RMVPE. Never download.
+
+    On a read-only .app (/Applications) do not mkdir or symlink inside
+    third_party/vc. The worker reads AUDIO_SEPARATOR_HUBERT_DIR / RMVPE.
+    """
     hubert, rmvpe = require_support_models()
+    apply_support_env(hubert, rmvpe)
     root = vc_root()
+    if not _package_writable(root):
+        return hubert, rmvpe
     pred = os.path.join(root, "rvc", "models", "predictors")
     emb = os.path.join(root, "rvc", "models", "embedders", "contentvec")
-    os.makedirs(pred, exist_ok=True)
-    os.makedirs(emb, exist_ok=True)
+    try:
+        os.makedirs(pred, exist_ok=True)
+        os.makedirs(emb, exist_ok=True)
+    except OSError:
+        return hubert, rmvpe
     for name in (
         "config.json",
         "preprocessor_config.json",
@@ -96,12 +121,22 @@ def sync_support_into_applio():
     ):
         src = os.path.join(hubert, name)
         if os.path.isfile(src):
-            _replace_with_link(src, os.path.join(emb, name))
-    if not os.path.isfile(os.path.join(emb, "model.safetensors")) and not os.path.isfile(
+            try:
+                _replace_with_link(src, os.path.join(emb, name))
+            except OSError:
+                return hubert, rmvpe
+    dest_ok = os.path.isfile(os.path.join(emb, "model.safetensors")) or os.path.isfile(
         os.path.join(emb, "pytorch_model.bin")
-    ):
+    )
+    src_ok = os.path.isfile(os.path.join(hubert, "model.safetensors")) or os.path.isfile(
+        os.path.join(hubert, "pytorch_model.bin")
+    )
+    if not dest_ok and not src_ok:
         raise ValueError("Faltan pesos locales. Pulsá Completar instalación.")
-    _replace_with_link(rmvpe, os.path.join(pred, "rmvpe.pt"))
+    try:
+        _replace_with_link(rmvpe, os.path.join(pred, "rmvpe.pt"))
+    except OSError:
+        pass
     return hubert, rmvpe
 
 
@@ -129,6 +164,8 @@ def convert_voice(
     filter_radius=0,
     rms_mix_rate=0.25,
     copy_downloads=True,
+    guide_f0_audio=None,
+    melody_strength=0.0,
 ):
     """Convert with a library .pth (+ optional .index) via isolated engine."""
     if isinstance(audio_path, dict):
@@ -143,7 +180,16 @@ def convert_voice(
         raise ValueError("Falta el modelo RVC (.pth) en disco.")
     import occupancy
 
-    occupancy.acquire(occupancy.HOLD_CONVERT)
+    nested = False
+    snap = occupancy.snapshot()
+    if (
+        snap is not None
+        and snap.holder == occupancy.HOLD_LYRIC
+        and snap.pid == os.getpid()
+    ):
+        nested = True
+    else:
+        occupancy.acquire(occupancy.HOLD_CONVERT)
     try:
         require_support_models()
         sync_support_into_applio()
@@ -157,9 +203,13 @@ def convert_voice(
             f0_method=f0_method,
             protect=protect,
             filter_radius=filter_radius,
+            rms_mix_rate=rms_mix_rate,
+            guide_f0_audio=guide_f0_audio,
+            melody_strength=melody_strength,
         )
     finally:
-        occupancy.release(occupancy.HOLD_CONVERT)
+        if not nested:
+            occupancy.release(occupancy.HOLD_CONVERT)
     if not copy_downloads:
         return produced
     song = current_song_stem(audio_path)

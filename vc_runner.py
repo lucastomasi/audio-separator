@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
 import tempfile
 import threading
 import time
+
+from cpu_threads import apply_thread_env
+
 
 def _paths():
     from app_env import data_dir, home, vc_python as env_vc_python, vc_root as env_vc_root
@@ -31,11 +35,10 @@ def vc_python():
 
 def infer_log_path():
     return _paths()["log"]
+
+
 _worker: subprocess.Popen | None = None
 _lock = threading.Lock()
-
-
-# paths via _paths() / app_env
 
 
 def _write_infer_log(msg: str) -> None:
@@ -126,6 +129,31 @@ def stop_vc_worker() -> None:
         _stop_unlocked()
 
 
+def _support_env(env: dict) -> dict:
+    """Point the worker at data_dir HuBERT / RMVPE without writing the .app."""
+    try:
+        from rvc_engine import local_hubert_path, local_rmvpe_path
+
+        hubert = local_hubert_path()
+        rmvpe = local_rmvpe_path()
+        if hubert:
+            env["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
+        if rmvpe:
+            env["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+    except Exception:
+        pass
+    try:
+        from app_env import rvc_work_dir
+
+        work = rvc_work_dir()
+        env.setdefault("AUDIO_SEPARATOR_RVC_LOGS", os.path.join(work, "logs"))
+        env.setdefault("AUDIO_SEPARATOR_RVC_WEIGHTS", os.path.join(work, "weights"))
+        env.setdefault("AUDIO_SEPARATOR_RVC_INDICES", os.path.join(work, "indices"))
+    except Exception:
+        pass
+    return env
+
+
 def _spawn_worker() -> subprocess.Popen:
     py = ensure_vc_engine()
     worker = os.path.join(vc_root(), "infer_worker.py")
@@ -137,24 +165,30 @@ def _spawn_worker() -> subprocess.Popen:
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     log = open(log_path, "a", encoding="utf-8")
     env = os.environ.copy()
-    env["OMP_NUM_THREADS"] = "1"
+    apply_thread_env(env)
     env["KMP_DUPLICATE_LIB_OK"] = "TRUE"
     env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
-    proc = subprocess.Popen(
-        [py, "-u", worker],
-        cwd=vc_root(),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=log,
-        text=True,
-        bufsize=1,
-        env=env,
-    )
+    _support_env(env)
+    try:
+        proc = subprocess.Popen(
+            [py, "-u", worker],
+            cwd=vc_root(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
+    finally:
+        try:
+            log.close()
+        except OSError:
+            pass
     with open(_paths()["pid"], "w", encoding="utf-8") as handle:
         handle.write(str(proc.pid))
-    log.write(f"\n--- worker pid={proc.pid} ---\n")
-    log.flush()
+    _write_infer_log(f"--- worker pid={proc.pid} ---")
     return proc
 
 
@@ -166,6 +200,46 @@ def _get_worker() -> subprocess.Popen:
     return _worker
 
 
+def _stdout_fileno(proc: subprocess.Popen):
+    stdout = proc.stdout
+    if stdout is None:
+        return None
+    try:
+        return stdout.fileno()
+    except Exception:
+        return None
+
+
+def _readline_deadline(proc: subprocess.Popen, deadline: float) -> str:
+    """Read one stdout line, honoring *deadline* even if the worker hangs."""
+    remaining = deadline - time.time()
+    if remaining <= 0:
+        raise ValueError("Timeout esperando al motor de conversión.")
+    fd = _stdout_fileno(proc)
+    if fd is not None:
+        ready, _, _ = select.select([fd], [], [], remaining)
+        if not ready:
+            raise ValueError("Timeout esperando al motor de conversión.")
+        return proc.stdout.readline()
+
+    holder: dict = {}
+
+    def _read():
+        try:
+            holder["line"] = proc.stdout.readline()
+        except Exception as exc:
+            holder["error"] = exc
+
+    thread = threading.Thread(target=_read, daemon=True)
+    thread.start()
+    thread.join(remaining)
+    if thread.is_alive():
+        raise ValueError("Timeout esperando al motor de conversión.")
+    if "error" in holder:
+        raise holder["error"]
+    return holder.get("line") or ""
+
+
 def _ask(proc: subprocess.Popen, payload: dict, timeout: float = 3600) -> dict:
     line = json.dumps(payload, ensure_ascii=False) + "\n"
     proc.stdin.write(line)
@@ -174,7 +248,7 @@ def _ask(proc: subprocess.Popen, payload: dict, timeout: float = 3600) -> dict:
     while time.time() < deadline:
         if proc.poll() is not None:
             raise ValueError("El motor de conversión se cerró.")
-        raw = proc.stdout.readline()
+        raw = _readline_deadline(proc, deadline)
         if not raw:
             raise ValueError("El motor de conversión no respondió.")
         raw = raw.strip()
@@ -208,6 +282,9 @@ def run_vc_infer(
     f0_method: str = "rmvpe",
     protect: float = 0.33,
     filter_radius: int = 0,
+    rms_mix_rate: float = 0.25,
+    guide_f0_audio: str | None = None,
+    melody_strength: float = 0.0,
 ) -> str:
     out_path = _infer_output_path()
     job = {
@@ -221,8 +298,11 @@ def run_vc_infer(
         "protect": float(protect),
         "f0_method": f0_method or "rmvpe",
         "filter_radius": int(filter_radius),
-        "split_audio": True,
+        "rms_mix_rate": float(rms_mix_rate),
+        "split_audio": not (guide_f0_audio and float(melody_strength or 0) > 0),
         "embedder": "contentvec",
+        "guide_f0_audio": os.path.abspath(guide_f0_audio) if guide_f0_audio else "",
+        "melody_strength": float(melody_strength or 0.0),
     }
     last_error = None
     for attempt in range(2):

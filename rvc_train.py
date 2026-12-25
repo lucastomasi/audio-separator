@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import train_run
+from cpu_threads import apply_thread_env
 from library import ensure_dirs, rvc_support_dir
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -69,15 +70,15 @@ def _engine_python() -> str:
 
 
 def _is_transformers_hubert(path: Path) -> bool:
-    """Train needs Transformers layout; classic hubert_base.pt is for convert only."""
+    """Train needs Transformers layout: config.json + safetensors or .bin."""
     if not path.is_dir():
         return False
     has_config = (path / "config.json").is_file()
     has_weights = any(
         (path / name).is_file()
         for name in (
-            "pytorch_model.bin",
             "model.safetensors",
+            "pytorch_model.bin",
             "model.safetensors.index.json",
         )
     )
@@ -97,7 +98,7 @@ def require_train_assets():
         hubert = hubert_dir
     else:
         missing.append(
-            "hubert_base/ (Transformers: config.json + pytorch_model.bin)"
+            "hubert_base/ (Transformers: config.json + model.safetensors o pytorch_model.bin)"
         )
     for label, path in (("rmvpe.pt", rmvpe), ("f0G40k.pth", g), ("f0D40k.pth", d)):
         if not path.is_file() or path.stat().st_size == 0:
@@ -118,6 +119,60 @@ def _features_ready(exp_dir: Path) -> bool:
         return any(path.suffix == ".npy" for path in feat.iterdir())
     except OSError:
         return False
+
+
+def _dataset_fingerprint(dataset_files) -> str:
+    import hashlib
+
+    rows = []
+    for item in dataset_files or []:
+        path = _src_path(item)
+        if not path or not os.path.isfile(path):
+            continue
+        stat = os.stat(path)
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        rows.append(
+            {
+                "path": os.path.abspath(path),
+                "size": int(stat.st_size),
+                "mtime": int(stat.st_mtime),
+                "sha256": digest.hexdigest(),
+            }
+        )
+    rows.sort(key=lambda row: row["path"])
+    blob = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _fingerprint_path(exp_dir: Path) -> Path:
+    return Path(exp_dir) / "dataset.sha256"
+
+
+def _stored_fingerprint(exp_dir: Path) -> str | None:
+    path = _fingerprint_path(exp_dir)
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _write_fingerprint(exp_dir: Path, fingerprint: str) -> None:
+    Path(exp_dir).mkdir(parents=True, exist_ok=True)
+    _fingerprint_path(exp_dir).write_text(fingerprint + "\n", encoding="utf-8")
+
+
+def _can_resume_features(exp_dir: Path, dataset_files) -> bool:
+    if not _features_ready(exp_dir):
+        return False
+    stored = _stored_fingerprint(exp_dir)
+    if not stored:
+        return False
+    return stored == _dataset_fingerprint(dataset_files)
 
 
 def _library_root() -> Path:
@@ -168,8 +223,8 @@ def snapshot_checkpoints(exp_name: str, *, heavy: bool = False) -> list[Path]:
     copied: list[Path] = []
     try:
         dest = _ckpt_dir(exp_name)
-        logs = RVC_ROOT / "logs" / exp_name
-        weights = RVC_ROOT / "assets" / "weights"
+        logs = logs_root() / exp_name
+        weights = weights_root()
         infer_sources: list[Path] = []
         if weights.is_dir():
             infer_sources.extend(
@@ -239,8 +294,23 @@ def _run(
     env["PYTHONUNBUFFERED"] = "1"
     env["USE_LIBUV"] = "0"
     env["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-    env["OMP_NUM_THREADS"] = env.get("OMP_NUM_THREADS") or "1"
-    env["MKL_NUM_THREADS"] = env.get("MKL_NUM_THREADS") or "1"
+    apply_thread_env(env)
+    env["OMP_NUM_THREADS"] = env.get("OMP_NUM_THREADS") or "2"
+    env["MKL_NUM_THREADS"] = env.get("MKL_NUM_THREADS") or env["OMP_NUM_THREADS"]
+    try:
+        from rvc_engine import local_hubert_path, local_rmvpe_path
+
+        hubert = local_hubert_path()
+        rmvpe = local_rmvpe_path()
+        if hubert:
+            env["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
+        if rmvpe:
+            env["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+    except Exception:
+        pass
+    env["AUDIO_SEPARATOR_RVC_LOGS"] = str(logs_root())
+    env["AUDIO_SEPARATOR_RVC_WEIGHTS"] = str(weights_root())
+    env["AUDIO_SEPARATOR_RVC_INDICES"] = str(indices_root())
     env["TOKENIZERS_PARALLELISM"] = "false"
     env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
     try:
@@ -333,9 +403,49 @@ def _replace_with_link(src: Path, dest: Path):
         shutil.copy2(src, dest)
 
 
+def _rvc_data_base() -> Path:
+    from app_env import data_dir
+
+    return Path(data_dir()) / "RVC"
+
+
+def logs_root() -> Path:
+    env = os.environ.get("AUDIO_SEPARATOR_RVC_LOGS")
+    if env:
+        return Path(env)
+    repo = RVC_ROOT / "logs"
+    if repo.exists() or repo.is_symlink():
+        return repo
+    return _rvc_data_base() / "logs"
+
+
+def weights_root() -> Path:
+    env = os.environ.get("AUDIO_SEPARATOR_RVC_WEIGHTS")
+    if env:
+        return Path(env)
+    repo = RVC_ROOT / "assets" / "weights"
+    if repo.exists() or repo.is_symlink():
+        return repo
+    return _rvc_data_base() / "weights"
+
+
+def indices_root() -> Path:
+    env = os.environ.get("AUDIO_SEPARATOR_RVC_INDICES")
+    if env:
+        return Path(env)
+    repo = RVC_ROOT / "assets" / "indices"
+    if repo.exists() or repo.is_symlink():
+        return repo
+    return _rvc_data_base() / "indices"
+
+
 def bind_outside(repo_path: Path, outside: Path) -> Path:
     """Move a generated directory out of the repo and leave a symlink."""
     outside.mkdir(parents=True, exist_ok=True)
+    parent = repo_path.parent
+    writable = os.access(str(parent), os.W_OK) if parent.exists() else False
+    if not writable:
+        return outside.resolve()
     if repo_path.is_symlink():
         return repo_path.resolve()
     if repo_path.is_dir():
@@ -351,7 +461,10 @@ def bind_outside(repo_path: Path, outside: Path) -> Path:
         repo_path.rmdir()
     elif repo_path.exists():
         raise RuntimeError(f"{repo_path} no es una carpeta.")
-    repo_path.symlink_to(outside.resolve(), target_is_directory=True)
+    try:
+        repo_path.symlink_to(outside.resolve(), target_is_directory=True)
+    except OSError:
+        return outside.resolve()
     return outside.resolve()
 
 
@@ -359,19 +472,35 @@ def ensure_rvc_outputs_outside() -> None:
     from app_env import data_dir
 
     base = Path(data_dir()) / "RVC"
-    bind_outside(RVC_ROOT / "logs", base / "logs")
-    bind_outside(RVC_ROOT / "assets" / "weights", base / "weights")
-    bind_outside(RVC_ROOT / "assets" / "indices", base / "indices")
+    logs = base / "logs"
+    weights = base / "weights"
+    indices = base / "indices"
+    logs.mkdir(parents=True, exist_ok=True)
+    weights.mkdir(parents=True, exist_ok=True)
+    indices.mkdir(parents=True, exist_ok=True)
+    os.environ["AUDIO_SEPARATOR_RVC_LOGS"] = str(logs)
+    os.environ["AUDIO_SEPARATOR_RVC_WEIGHTS"] = str(weights)
+    os.environ["AUDIO_SEPARATOR_RVC_INDICES"] = str(indices)
+    bind_outside(RVC_ROOT / "logs", logs)
+    bind_outside(RVC_ROOT / "assets" / "weights", weights)
+    bind_outside(RVC_ROOT / "assets" / "indices", indices)
 
 
 def _sync_assets(assets):
     """Point Applio at library HuBERT / RMVPE / f0G/D without copying bytes."""
+    hubert = Path(assets["hubert"])
+    os.environ["AUDIO_SEPARATOR_HUBERT_DIR"] = str(hubert)
+    os.environ["AUDIO_SEPARATOR_RMVPE"] = str(assets["rmvpe"])
+    if not os.access(str(RVC_ROOT), os.W_OK):
+        return
     pred = RVC_ROOT / "rvc" / "models" / "predictors"
     emb = RVC_ROOT / "rvc" / "models" / "embedders" / "contentvec"
-    pred.mkdir(parents=True, exist_ok=True)
-    emb.mkdir(parents=True, exist_ok=True)
+    try:
+        pred.mkdir(parents=True, exist_ok=True)
+        emb.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
 
-    hubert = Path(assets["hubert"])
     for name in (
         "config.json",
         "preprocessor_config.json",
@@ -386,7 +515,7 @@ def _sync_assets(assets):
     ).is_file():
         raise RuntimeError(
             "Tras sync no hay pesos HuBERT en embedders/contentvec "
-            "(model.safetensors)."
+            "(model.safetensors o pytorch_model.bin)."
         )
 
     _replace_with_link(Path(assets["rmvpe"]), pred / "rmvpe.pt")
@@ -547,8 +676,8 @@ def _is_infer_weight(path: Path) -> bool:
 def _find_small_weight(exp_name):
     """Prefer Applio `{exp}_{epoch}e_{step}s.pth`. Never return G_*.pth / D_*.pth."""
     search = []
-    weights = RVC_ROOT / "assets" / "weights"
-    logs = RVC_ROOT / "logs" / exp_name
+    weights = weights_root()
+    logs = logs_root() / exp_name
     if weights.is_dir():
         search.extend(weights.glob("*.pth"))
     if logs.is_dir():
@@ -581,8 +710,8 @@ def _find_small_weight(exp_name):
 
 def _find_index(exp_name):
     search = []
-    logs = RVC_ROOT / "logs" / exp_name
-    indices = RVC_ROOT / "assets" / "indices"
+    logs = logs_root() / exp_name
+    indices = indices_root()
     if logs.is_dir():
         search.extend(logs.glob("*.index"))
     if indices.is_dir():
@@ -617,7 +746,7 @@ def _ensure_inference_weight(
         _log(f"[weight] usando {existing} ({existing.stat().st_size} bytes)")
         return existing
     _log(f"[weight] no está infer .pth; fallback Applio extract_model desde G_*.pth")
-    logs = RVC_ROOT / "logs" / exp_name
+    logs = logs_root() / exp_name
     g_candidates = sorted(
         logs.glob("G_*.pth"), key=lambda p: p.stat().st_mtime, reverse=True
     ) if logs.is_dir() else []
@@ -724,10 +853,10 @@ def finish_train_publish(exp_name, log_path, total, progress=None, py=None):
             progress(1.0, desc="Modelo listo")
         except Exception:
             pass
-    indices_dir = RVC_ROOT / "assets" / "indices"
+    indices_dir = indices_root()
     indices_dir.mkdir(parents=True, exist_ok=True)
     runner = py or _engine_python()
-    exp_dir = RVC_ROOT / "logs" / exp_name
+    exp_dir = logs_root() / exp_name
     try:
         _run(
             [
@@ -768,7 +897,7 @@ def garbage_collect_train_artifacts(exp_name: str) -> dict[str, int]:
     if not canonical.is_file():
         return removed
 
-    weights = RVC_ROOT / "assets" / "weights"
+    weights = weights_root()
     if weights.is_dir():
         for path in weights.glob(f"{exp_name}_e*_s*.pth"):
             if path.is_file() and not path.is_symlink():
@@ -781,7 +910,7 @@ def garbage_collect_train_artifacts(exp_name: str) -> dict[str, int]:
     # RVC logs contain only this experiment's G_/D_ files, features and config.
     # Remove the whole experiment directory after publication, but never follow
     # an unexpected symlink supplied by a malformed experiment directory.
-    logs = RVC_ROOT / "logs" / exp_name
+    logs = logs_root() / exp_name
     if logs.is_dir() and not logs.is_symlink():
         try:
             shutil.rmtree(logs)
@@ -909,26 +1038,26 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
     ensure_rvc_outputs_outside()
     _sync_assets(assets)
     _ensure_savee_absolute()
-    (RVC_ROOT / "assets" / "weights").mkdir(parents=True, exist_ok=True)
-    (RVC_ROOT / "assets" / "indices").mkdir(parents=True, exist_ok=True)
-    exp_dir = RVC_ROOT / "logs" / exp_name
-    resume = _features_ready(exp_dir)
-    if not resume:
+    weights_root().mkdir(parents=True, exist_ok=True)
+    indices_root().mkdir(parents=True, exist_ok=True)
+    exp_dir = logs_root() / exp_name
+    fingerprint = _dataset_fingerprint(dataset_files)
+    resume = _can_resume_features(exp_dir, dataset_files)
+    py = _engine_python()
+    if resume:
+        with open(log_path, "a", encoding="utf-8") as log:
+            log.write(f"\n[resume] features listas en {exp_dir}; no se borra.\n")
+    else:
         log_path.write_text("", encoding="utf-8")
         from train_prep import prepare_for_train
 
         dataset_files = prepare_for_train(
             dataset_files, progress=_log_progress(log_path, progress)
         )
-    dataset_dir = _prepare_dataset(dataset_files, exp_name)
-    from train_prep import discard_prep_copies
+        dataset_dir = _prepare_dataset(dataset_files, exp_name)
+        from train_prep import discard_prep_copies
 
-    discard_prep_copies()
-    py = _engine_python()
-    if resume:
-        with open(log_path, "a", encoding="utf-8") as log:
-            log.write(f"\n[resume] features listas en {exp_dir}; no se borra.\n")
-    else:
+        discard_prep_copies()
         if exp_dir.exists():
             shutil.rmtree(exp_dir)
         exp_dir.mkdir(parents=True, exist_ok=True)
@@ -971,6 +1100,7 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
             frac=0.3,
             desc="F0 y HuBERT…",
         )
+        _write_fingerprint(exp_dir, fingerprint)
     if not (exp_dir / "filelist.txt").is_file():
         _write_filelist_and_config(exp_dir)
     _run(

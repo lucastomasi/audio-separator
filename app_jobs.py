@@ -30,7 +30,11 @@ from ui_status import (
     MSG_TRAIN,
     READY as READY_STATUS,
     MSG_CHORDS,
+    MSG_LYRIC,
+    MSG_TTS_INSTALL,
     RUN_CHORDS,
+    RUN_LYRIC,
+    RUN_TTS_INSTALL,
     RUN_CLIP,
     RUN_CONVERT,
     RUN_INSTALL,
@@ -296,7 +300,7 @@ def cleanup_work_temps():
     """Drop remix/rvc leftovers when the song changes or a new mix is written."""
     from app_env import data_dir
 
-    for name in ("remix_output", "rvc_output"):
+    for name in ("remix_output", "rvc_output", "lyric_output"):
         folder = os.path.join(data_dir(), name)
         if not os.path.isdir(folder):
             continue
@@ -563,6 +567,14 @@ def reset_job():
         None,
         "",
         "",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        gr.update(interactive=True, value="Cambiar letra"),
     )
 
 
@@ -629,19 +641,15 @@ def _support_files(hubert_file, rmvpe_file, g_file, d_file):
 
 def load_support_weights(hubert_file, rmvpe_file, g_file=None, d_file=None):
     """Biblioteca: solo pesos de soporte. No toca voces ni el dropdown."""
-    import rvc_engine
-
     loaded = _support_files(hubert_file, rmvpe_file, g_file, d_file)
     if not loaded:
         return _ok("Elegí archivos y pulsá Cargar.")
-    rvc_engine._converter = None
     return _ok(f"Cargado: {', '.join(loaded)}.")
 
 
 def load_voice_into_library(model_file, index_file, current=None):
     """Convertir: copia .pth/.index a Voces y deja esa voz elegida."""
     import library
-    import rvc_engine
 
     unchanged = gr.update()
     model_path = None
@@ -660,7 +668,6 @@ def load_voice_into_library(model_file, index_file, current=None):
         index_note = os.path.basename(index)
     if not model_path and not index_note:
         return unchanged, _ok("Elegí un .pth o un .index."), unchanged, unchanged
-    rvc_engine._converter = None
     choices = library.dropdown_choices(library.list_rvc_voices())
     selected = model_path or current
     if selected:
@@ -744,6 +751,7 @@ def rvc_job(
     library_model,
     train_files=None,
     allow_same=False,
+    pitch=0,
     progress=gr.Progress(),
 ):
     import library
@@ -793,7 +801,7 @@ def rvc_job(
             audio_path,
             model_path,
             index_path=index_path,
-            pitch=0,
+            pitch=int(pitch or 0),
             index_rate=0.75 if index_path else 0.0,
             f0_method="rmvpe",
             protect=0.33,
@@ -985,4 +993,144 @@ def cover_job(title, artist, audio_path, artistic):
         return _keep(), _err("cover_job", error, MSG_COVER)
     except Exception as error:
         return _keep(), _err("cover_job", error, MSG_COVER)
+
+
+def lock_lyric_button():
+    return (
+        gr.update(interactive=False, value="Cambiando letra…"),
+        status_update(KIND_RUN, RUN_LYRIC),
+    )
+
+
+def unlock_lyric_button():
+    return gr.update(interactive=True, value="Cambiar letra")
+
+
+def lock_tts_install_button():
+    return (
+        gr.update(interactive=False, value="Instalando TTS…"),
+        status_update(KIND_RUN, RUN_TTS_INSTALL),
+    )
+
+
+def unlock_tts_install_button():
+    return gr.update(interactive=True, value="Instalar voces TTS")
+
+
+def tts_status_text():
+    try:
+        from tts_clone import tts_status_line
+
+        return tts_status_line()
+    except Exception:
+        return "Faltan voces TTS. Instalalas acá."
+
+
+def install_tts_job(progress=gr.Progress()):
+    unlock = unlock_tts_install_button()
+    lines = []
+
+    def _log(msg):
+        lines.append(str(msg))
+        try:
+            progress(min(0.95, len(lines) / 12), desc=str(msg)[:80])
+        except Exception:
+            pass
+
+    try:
+        from tts_clone import install_tts_assets, missing_tts_assets, tts_status_line
+
+        install_tts_assets(log=_log)
+        left = missing_tts_assets()
+        if left:
+            return (
+                status_update(KIND_ERROR, "Instalación TTS incompleta."),
+                "\n".join(lines[-12:]),
+                tts_status_line(),
+                unlock,
+            )
+        note = tts_status_line()
+        return _ok(note), "\n".join(lines[-12:]) or note, note, unlock
+    except Exception as error:
+        return (
+            _err("install_tts_job", error, MSG_TTS_INSTALL),
+            MSG_TTS_INSTALL,
+            tts_status_text(),
+            unlock,
+        )
+
+
+def lyric_job(
+    song_path,
+    vocal_path,
+    inst_path,
+    mode,
+    ref_audio,
+    rvc_model,
+    lyrics,
+    language,
+    melody_strength,
+    pitch,
+    voice_db,
+    instrumental_db,
+    target_format,
+    progress=gr.Progress(),
+):
+    unlock = unlock_lyric_button()
+    keep = (_keep(), _keep(), _keep(), unlock)
+    import occupancy
+
+    try:
+        occupancy.acquire(occupancy.HOLD_LYRIC)
+    except ValueError as error:
+        return keep[0], keep[1], keep[2], _err("lyric_job", error, MSG_LYRIC), unlock
+    try:
+        from lyric_swap import swap_lyrics
+        from uvr_runtime import convert_format
+
+        song_path = _gradio_path(song_path)
+        vocal_path = _gradio_path(vocal_path)
+        inst_path = _gradio_path(inst_path)
+        ref_audio = _gradio_path(ref_audio)
+        result = swap_lyrics(
+            lyrics,
+            song_path=song_path,
+            vocal_path=vocal_path,
+            instrumental_path=inst_path,
+            ref_audio_path=ref_audio,
+            mode=mode or "zero-shot",
+            rvc_model=rvc_model,
+            language=language or "es",
+            melody_strength=float(melody_strength or 0),
+            pitch=int(pitch or 0),
+            voice_db=float(voice_db or 0),
+            instrumental_db=float(instrumental_db or 0),
+            progress=progress,
+        )
+        song = current_song_stem(song_path or inst_path or vocal_path)
+        voice_label = export_label(song, "letra-voz")
+        final_label = export_label(song, "letra-final")
+        fmt = (target_format or "WAV").upper()
+        files = convert_format([result["final"]], os.path.dirname(result["final"]), fmt)
+        final = files[0]
+        export_dir, copied = copy_to_downloads(
+            [result["voice"], final],
+            [voice_label, final_label],
+            song=song,
+        )
+        voice_saved = copied[0] if copied else result["voice"]
+        final_saved = copied[1] if len(copied) > 1 else final
+        return (
+            voice_saved,
+            final_saved,
+            final_saved,
+            _ok(f"Letra nueva lista. Archivos en {export_dir}"),
+            unlock,
+        )
+    except ValueError as error:
+        return _keep(), _keep(), _keep(), _err("lyric_job", error, MSG_LYRIC), unlock
+    except Exception as error:
+        return _keep(), _keep(), _keep(), _err("lyric_job", error, MSG_LYRIC), unlock
+    finally:
+        occupancy.release(occupancy.HOLD_LYRIC)
 

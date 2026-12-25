@@ -1,0 +1,320 @@
+"""Swap song lyrics onto the original melodic bed. Local only."""
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+
+import numpy as np
+import soundfile as sf
+
+import audio_io
+import diarize
+from remix import remix_to_wav
+from youtube_lib import ffmpeg_binary
+
+SR = 44100
+ATEMPO_MIN = 0.75
+ATEMPO_MAX = 1.35
+NO_LYRICS = "Escribí la letra nueva, una frase por línea."
+NO_SONG = "Falta la canción o el instrumental."
+
+
+def work_dir() -> str:
+    from app_env import data_dir
+
+    path = os.path.join(data_dir(), "lyric_output")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def split_lyric_lines(text: str) -> list[str]:
+    lines = []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line:
+            lines.append(line)
+    if not lines and (text or "").strip():
+        lines = [text.strip()]
+    return lines
+
+
+def detect_vocal_intervals(vocal_path: str) -> list[tuple[float, float]]:
+    duration = float(audio_io.get_duration(filename=vocal_path))
+    ffmpeg = ffmpeg_binary()
+    if not ffmpeg:
+        raise ValueError("No encuentro ffmpeg.")
+    cmd = [
+        ffmpeg,
+        "-i",
+        vocal_path,
+        "-af",
+        "silencedetect=noise=-35dB:d=0.35",
+        "-f",
+        "null",
+        "-",
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    stderr = (result.stderr or "") + (result.stdout or "")
+    starts, ends = diarize.parse_silence_times(stderr)
+    regions = diarize.speech_regions(duration, starts, ends)
+    if not regions:
+        regions = [(0.0, duration)]
+    return regions
+
+
+def assign_lines_to_intervals(
+    lines: list[str], intervals: list[tuple[float, float]]
+) -> list[tuple[str, float, float]]:
+    if not lines:
+        raise ValueError(NO_LYRICS)
+    if not intervals:
+        raise ValueError("No encontré frases de voz en la canción.")
+    if len(lines) == len(intervals):
+        return [(line, start, end) for line, (start, end) in zip(lines, intervals)]
+    t0 = intervals[0][0]
+    t1 = intervals[-1][1]
+    span = max(0.05, t1 - t0)
+    weights = [max(1, len(line)) for line in lines]
+    total = float(sum(weights))
+    assigned = []
+    cursor = t0
+    for index, line in enumerate(lines):
+        if index == len(lines) - 1:
+            end = t1
+        else:
+            end = cursor + span * (weights[index] / total)
+        assigned.append((line, cursor, max(cursor + 0.05, end)))
+        cursor = end
+    return assigned
+
+
+def _atempo_filter(ratio: float) -> str:
+    ratio = max(ATEMPO_MIN, min(ATEMPO_MAX, float(ratio)))
+    parts = []
+    remain = ratio
+    while remain > 2.0:
+        parts.append("atempo=2.0")
+        remain /= 2.0
+    while remain < 0.5:
+        parts.append("atempo=0.5")
+        remain /= 0.5
+    parts.append(f"atempo={remain:.4f}")
+    return ",".join(parts)
+
+
+def fit_duration(src: str, dest: str, target_sec: float) -> str:
+    ffmpeg = ffmpeg_binary()
+    if not ffmpeg:
+        raise ValueError("No encuentro ffmpeg.")
+    current = float(audio_io.get_duration(filename=src) or 0.0)
+    target_sec = max(0.05, float(target_sec))
+    if current <= 0:
+        raise ValueError("La síntesis no produjo audio.")
+    ratio = current / target_sec
+    cmd = [ffmpeg, "-y", "-i", src]
+    if abs(current - target_sec) > 0.04:
+        cmd.extend(["-filter:a", _atempo_filter(ratio)])
+    cmd.extend(["-ar", str(SR), "-ac", "1", dest])
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0 or not os.path.isfile(dest):
+        raise ValueError("No pude ajustar la duración de la voz nueva.")
+    fitted = float(audio_io.get_duration(filename=dest) or 0.0)
+    wave, _ = audio_io.load(dest, mono=True, sr=SR)
+    need = int(round(target_sec * SR))
+    if wave.shape[0] < need:
+        wave = np.pad(wave, (0, need - wave.shape[0]))
+    else:
+        wave = wave[:need]
+    sf.write(dest, wave, SR)
+    if fitted <= 0:
+        raise ValueError("No pude ajustar la duración de la voz nueva.")
+    return dest
+
+
+def assemble_vocal(
+    clips: list[tuple[str, float, float]], total_sec: float, dest: str
+) -> str:
+    total = int(round(max(total_sec, 0.05) * SR))
+    canvas = np.zeros(total, dtype=np.float32)
+    for path, start, end in clips:
+        wave, _ = audio_io.load(path, mono=True, sr=SR)
+        a = max(0, int(round(start * SR)))
+        b = min(total, a + wave.shape[0])
+        if b > a:
+            canvas[a:b] += wave[: b - a]
+    peak = float(np.max(np.abs(canvas))) if canvas.size else 0.0
+    if peak > 1:
+        canvas = canvas / peak * 0.99
+    sf.write(dest, canvas, SR)
+    return dest
+
+
+def _ensure_stems(song_path, vocal_path, inst_path, work):
+    vocal = vocal_path if vocal_path and os.path.isfile(str(vocal_path)) else None
+    inst = inst_path if inst_path and os.path.isfile(str(inst_path)) else None
+    if vocal and inst:
+        return vocal, inst
+    source = song_path if song_path and os.path.isfile(str(song_path)) else None
+    if not source:
+        raise ValueError(NO_SONG)
+    from uvr_runtime import process_uvr_task
+
+    result = process_uvr_task(
+        orig_song_path=source,
+        main_vocals=False,
+        dereverb=False,
+        song_id="letra",
+        only_voiceless=False,
+    )
+    got_vocal = vocal
+    got_inst = inst
+    if isinstance(result, (list, tuple)):
+        if len(result) >= 5 and result[4]:
+            got_vocal = got_vocal or result[4]
+        elif result and result[0]:
+            got_vocal = got_vocal or result[0]
+        if len(result) >= 2 and result[1]:
+            got_inst = got_inst or result[1]
+    if not got_vocal or not os.path.isfile(str(got_vocal)):
+        raise ValueError("No salió la voz original.")
+    if not got_inst or not os.path.isfile(str(got_inst)):
+        raise ValueError("No salió el instrumental original.")
+    vocal_copy = os.path.join(work, "vocal_orig.wav")
+    inst_copy = os.path.join(work, "inst_orig.wav")
+    _to_wav(got_vocal, vocal_copy)
+    _to_wav(got_inst, inst_copy)
+    return vocal_copy, inst_copy
+
+
+def _to_wav(src: str, dest: str) -> str:
+    wave, _ = audio_io.load(src, mono=False, sr=SR)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    if wave.ndim == 1:
+        sf.write(dest, wave, SR)
+    else:
+        sf.write(dest, np.asarray(wave).T, SR)
+    return dest
+
+
+def _ref_clip(vocal_path: str, dest: str, seconds: float = 10.0) -> str:
+    wave, _ = audio_io.load(vocal_path, mono=True, sr=S3_SR)
+    take = min(wave.shape[0], int(seconds * S3_SR))
+    start = 0
+    if wave.shape[0] > take:
+        energy = np.convolve(np.abs(wave), np.ones(take) / take, mode="valid")
+        start = int(np.argmax(energy))
+    clip = wave[start : start + take]
+    if clip.size < int(0.4 * S3_SR):
+        clip = wave[:take] if wave.size else np.zeros(int(S3_SR), dtype=np.float32)
+    sf.write(dest, clip, S3_SR)
+    return dest
+
+
+S3_SR = 24000
+
+
+def swap_lyrics(
+    lyrics: str,
+    *,
+    song_path: str | None = None,
+    vocal_path: str | None = None,
+    instrumental_path: str | None = None,
+    ref_audio_path: str | None = None,
+    mode: str = "zero-shot",
+    rvc_model: str | None = None,
+    language: str = "es",
+    melody_strength: float = 0.0,
+    pitch: int = 0,
+    voice_db: float = 0.0,
+    instrumental_db: float = 0.0,
+    progress=None,
+) -> dict:
+    import tts_clone
+
+    lines = split_lyric_lines(lyrics)
+    if not lines:
+        raise ValueError(NO_LYRICS)
+    work = tempfile.mkdtemp(prefix="letra_", dir=work_dir())
+    vocal, inst = _ensure_stems(song_path, vocal_path, instrumental_path, work)
+    if progress:
+        try:
+            progress(0.15, desc="Buscando frases…")
+        except Exception:
+            pass
+    intervals = detect_vocal_intervals(vocal)
+    assigned = assign_lines_to_intervals(lines, intervals)
+    ref = ref_audio_path if ref_audio_path and os.path.isfile(str(ref_audio_path)) else None
+    if not ref:
+        ref = _ref_clip(vocal, os.path.join(work, "ref.wav"))
+    clips = []
+    mode_key = (mode or "zero-shot").lower()
+    use_rvc = "rvc" in mode_key or "biblioteca" in mode_key
+    if use_rvc and not tts_clone.piper_ready():
+        raise ValueError(tts_clone.MISSING_TTS)
+    if not use_rvc and not tts_clone.chatterbox_ready() and not tts_clone._hf_token():
+        raise ValueError(tts_clone.MISSING_TTS)
+    for index, (line, start, end) in enumerate(assigned):
+        if progress:
+            try:
+                progress(0.2 + 0.5 * index / max(1, len(assigned)), desc="Sintetizando letra…")
+            except Exception:
+                pass
+        raw = os.path.join(work, f"line_{index:03d}_raw.wav")
+        tts_clone.synthesize_line(
+            line,
+            mode="piper" if use_rvc else "chatterbox",
+            ref_audio_path=ref,
+            language=language or "es",
+            out_path=raw,
+        )
+        fitted = os.path.join(work, f"line_{index:03d}.wav")
+        fit_duration(raw, fitted, max(0.08, end - start))
+        clips.append((fitted, start, end))
+    inst_dur = float(audio_io.get_duration(filename=inst))
+    raw_vocal = os.path.join(work, "new_vocal_raw.wav")
+    assemble_vocal(clips, inst_dur, raw_vocal)
+    voiced = raw_vocal
+    model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else None
+    if model:
+        if progress:
+            try:
+                progress(0.78, desc="Pasando la voz clonada…")
+            except Exception:
+                pass
+        from rvc_engine import convert_voice
+
+        voiced = convert_voice(
+            raw_vocal,
+            model,
+            pitch=int(pitch or 0),
+            copy_downloads=False,
+            guide_f0_audio=vocal if float(melody_strength or 0) > 0 else None,
+            melody_strength=float(melody_strength or 0.0),
+        )
+    elif int(pitch or 0) != 0:
+        voiced = raw_vocal
+    voice_out = os.path.join(work_dir(), "letra-voz.wav")
+    _to_wav(voiced, voice_out)
+    final_wav = os.path.join(work_dir(), "letra-final.wav")
+    remix_to_wav(
+        voice_out,
+        inst,
+        final_wav,
+        delay_milliseconds=0,
+        match_duration=True,
+        voice_db=float(voice_db or 0),
+        instrumental_db=float(instrumental_db or 0),
+    )
+    if progress:
+        try:
+            progress(1.0, desc="Listo")
+        except Exception:
+            pass
+    return {
+        "voice": voice_out,
+        "final": final_wav,
+        "work": work,
+        "vocal_orig": vocal,
+        "inst_orig": inst,
+    }

@@ -104,8 +104,14 @@ def format_title(title):
 
 def load_embedding(embedder_model, custom_embedder=None):
     embedder_root = os.path.join(now_dir, "rvc", "models", "embedders")
+    env_hubert = os.environ.get("AUDIO_SEPARATOR_HUBERT_DIR")
+    contentvec = (
+        env_hubert
+        if env_hubert and os.path.isdir(env_hubert)
+        else os.path.join(embedder_root, "contentvec")
+    )
     embedding_list = {
-        "contentvec": os.path.join(embedder_root, "contentvec"),
+        "contentvec": contentvec,
         "spin": os.path.join(embedder_root, "spin"),
         "spin-v2": os.path.join(embedder_root, "spin-v2"),
         "chinese-hubert-base": os.path.join(embedder_root, "chinese_hubert_base"),
@@ -124,7 +130,15 @@ def load_embedding(embedder_model, custom_embedder=None):
         bin_file = os.path.join(model_path, "pytorch_model.bin")
         json_file = os.path.join(model_path, "config.json")
         safe_file = os.path.join(model_path, "model.safetensors")
-        os.makedirs(model_path, exist_ok=True)
+        if os.path.isdir(model_path):
+            pass
+        else:
+            try:
+                os.makedirs(model_path, exist_ok=True)
+            except OSError as exc:
+                raise FileNotFoundError(
+                    "Falta HuBERT local. Pulsá Completar instalación."
+                ) from exc
         if not os.path.exists(bin_file) and not os.path.exists(safe_file):
             raise FileNotFoundError(
                 "Falta HuBERT local. Pulsá Completar instalación."

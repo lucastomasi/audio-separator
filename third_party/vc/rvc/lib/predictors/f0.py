@@ -46,8 +46,14 @@ class RMVPE:
         if high_register is None:
             high_register = load_high_register_settings()
         self.high_register = {**HIGH_REGISTER_DEFAULTS, **high_register}
+        env_rmvpe = os.environ.get("AUDIO_SEPARATOR_RMVPE")
+        model_path = (
+            env_rmvpe
+            if env_rmvpe and os.path.isfile(env_rmvpe)
+            else os.path.join("rvc", "models", "predictors", model_name)
+        )
         self.model = RMVPE0Predictor(
-            os.path.join("rvc", "models", "predictors", model_name),
+            model_path,
             device=self.device,
         )
 

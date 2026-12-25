@@ -76,8 +76,14 @@ class F0Extractor:
             )
             f0 = f0.squeeze().cpu().numpy()
         elif method == "rmvpe":
+            env_rmvpe = os.environ.get("AUDIO_SEPARATOR_RMVPE")
+            rmvpe_path = (
+                env_rmvpe
+                if env_rmvpe and os.path.isfile(env_rmvpe)
+                else os.path.join("rvc", "models", "predictors", "rmvpe.pt")
+            )
             model_rmvpe = RMVPE0Predictor(
-                os.path.join("rvc", "models", "predictors", "rmvpe.pt"),
+                rmvpe_path,
                 device=config.device,
                 # hop_length=80
             )

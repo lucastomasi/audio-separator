@@ -93,6 +93,7 @@ def _output_dirs():
         os.path.join(data, "clean_song_output"),
         os.path.join(data, "remix_output"),
         os.path.join(data, "rvc_output"),
+        os.path.join(data, "lyric_output"),
         os.path.join(data, "downloads"),
         os.path.join(data, "Voces"),
         downloads,

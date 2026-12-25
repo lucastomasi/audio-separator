@@ -226,6 +226,8 @@ class VoiceConverter:
         sid: int = 0,
         proposed_pitch: bool = False,
         proposed_pitch_threshold: float = 155.0,
+        guide_f0_audio: str | None = None,
+        melody_strength: float = 0.0,
         **kwargs,
     ):
         """
@@ -316,6 +318,8 @@ class VoiceConverter:
                 proposed_pitch=proposed_pitch,
                 proposed_pitch_threshold=proposed_pitch_threshold,
                 filter_radius=int(filter_radius or 0),
+                guide_f0_audio=guide_f0_audio,
+                melody_strength=float(melody_strength or 0.0),
             )
             converted_chunks.append(audio_opt)
             if split_audio:
