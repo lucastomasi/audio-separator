@@ -383,7 +383,8 @@ def rvc_support_dir():
 
 def uvr_dir():
     ensure_dirs()
-    legacy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mdx_models")
-    if os.path.isdir(legacy):
-        return legacy
-    return PATHS["uvr"]
+    from app_env import data_dir
+
+    writable = os.path.join(data_dir(), "mdx_models")
+    os.makedirs(writable, exist_ok=True)
+    return writable

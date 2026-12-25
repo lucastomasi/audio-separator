@@ -7,10 +7,11 @@ import subprocess
 from app_env import data_dir, package_dir
 
 _ROLE_SUFFIXES = frozenset(
-    {"voz", "instrumental", "unir", "rvc", "video", "acordes"}
+    {"voz", "instrumental", "unir", "rvc", "video", "acordes", "portada"}
 )
 _UNSAFE_NAME = re.compile(r"[^\w\s.-]+", flags=re.UNICODE)
 _SPACE_RUN = re.compile(r"[\s_]+")
+_VOZ_MODEL = re.compile(r"^(?P<song>.+)-voz-(?P<model>[^-]+)$", re.IGNORECASE)
 
 
 def is_inside(path, root):
@@ -62,12 +63,70 @@ def export_stem(path_or_name):
     return name or "audio"
 
 
-def song_stem(path_or_name):
-    """Song id without trailing -voz / -instrumental / -unir."""
-    parts = [part for part in export_stem(path_or_name).split("-") if part]
-    while len(parts) > 1 and parts[-1].lower() in _ROLE_SUFFIXES:
+def _derived_roots():
+    roots = [exports_dir()]
+    try:
+        home = data_dir()
+        roots.extend(
+            [
+                os.path.join(home, "Trabajos"),
+                os.path.join(home, "remix_output"),
+                os.path.join(home, "rvc_output"),
+                os.path.join(home, "downloads"),
+            ]
+        )
+    except Exception:
+        pass
+    return roots
+
+
+def _is_derived_path(path_or_name):
+    raw = path_or_name
+    if isinstance(raw, dict):
+        raw = raw.get("path") or raw.get("name") or raw.get("orig_name") or ""
+    path = str(raw or "")
+    if not path or not os.path.isabs(path):
+        return False
+    return any(is_inside(path, root) for root in _derived_roots() if root)
+
+
+def recover_derived_song(stem):
+    """Recover <canción> from derived names like <canción>-voz-<modelo>."""
+    text = str(stem or "")
+    match = _VOZ_MODEL.match(text)
+    if match:
+        return match.group("song") or text
+    parts = [part for part in text.split("-") if part]
+    if len(parts) > 1 and parts[-1].lower() in _ROLE_SUFFIXES:
         parts.pop()
-    return "-".join(parts) or "audio"
+        return "-".join(parts) or text
+    return text
+
+
+def song_stem(path_or_name):
+    """Song id. Original user names keep suffixes like -video."""
+    stem = export_stem(path_or_name)
+    recovered = recover_derived_song(stem)
+    if recovered != stem and (
+        _VOZ_MODEL.match(stem) or _is_derived_path(path_or_name)
+    ):
+        return recovered or "audio"
+    return stem or "audio"
+
+
+def current_song_stem(path_or_name=None):
+    """Session song identity, then derived recovery, then the file stem."""
+    try:
+        import library
+
+        saved = (library.get_session_meta() or {}).get("last_song_stem")
+        if saved:
+            return export_stem(saved)
+    except Exception:
+        pass
+    if path_or_name:
+        return song_stem(path_or_name)
+    return "audio"
 
 
 def export_label(*parts):
@@ -115,7 +174,27 @@ def copy_to_downloads(file_paths, labels, song=None):
     return directory, copied
 
 
-def open_exports_dir():
-    directory = exports_dir()
-    subprocess.Popen(["open", directory])
+def open_exports_dir(song=None):
+    root = exports_dir()
+    directory = root
+    stem = export_stem(song) if song else ""
+    if not stem:
+        try:
+            stem = current_song_stem()
+        except Exception:
+            stem = ""
+    if stem and stem != "audio":
+        candidate = os.path.join(root, stem)
+        if os.path.isdir(candidate):
+            directory = os.path.realpath(candidate)
+    opener = "open" if sys_platform_is_darwin() else "xdg-open"
+    proc = subprocess.run([opener, directory], capture_output=True)
+    if proc.returncode != 0:
+        raise ValueError("No pude abrir la carpeta de la canción.")
     return directory
+
+
+def sys_platform_is_darwin():
+    import sys
+
+    return sys.platform == "darwin"

@@ -847,22 +847,33 @@ def train_voice(exp_name, dataset_files, epochs=None, progress=None):
         )
     import occupancy
 
-    snap = occupancy.snapshot()
-    if snap is not None:
-        raise ValueError(occupancy.blocked_message(snap))
+    occupancy.acquire(occupancy.HOLD_TRAIN, exp_name)
     files = []
     for item in dataset_files or []:
         path = _src_path(item)
         if path:
             files.append(path)
     if not files:
+        occupancy.release(occupancy.HOLD_TRAIN)
         raise ValueError("Subí al menos un audio de la voz a entrenar.")
     job = train_run.write_job(exp_name, files, total)
     published = train_run.published_path(exp_name)
     if published.is_file():
         published.unlink()
     proc = train_run.spawn_supervisor(job)
-    return train_run.wait_supervisor(proc, exp_name, progress, total)
+    try:
+        occupancy.adopt(
+            occupancy.HOLD_TRAIN,
+            exp_name,
+            pid=proc.pid,
+            pgid=os.getpgid(proc.pid) if proc.pid else None,
+        )
+    except Exception:
+        pass
+    try:
+        return train_run.wait_supervisor(proc, exp_name, progress, total)
+    finally:
+        occupancy.release(occupancy.HOLD_TRAIN)
 
 
 def _log_progress(log_path: Path, progress):

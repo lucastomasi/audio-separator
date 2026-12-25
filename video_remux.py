@@ -24,10 +24,16 @@ def _require_inputs(media_path, audio_path, missing_media):
     return ffmpeg
 
 
-def remux_audio(media_path, audio_path, output_path, shortest=True):
+def remux_audio(media_path, audio_path, output_path, shortest=True, clip_start=0):
     if is_still_image(media_path):
         return still_image_with_audio(media_path, audio_path, output_path)
-    return remux_audio_onto_video(media_path, audio_path, output_path, shortest=shortest)
+    return remux_audio_onto_video(
+        media_path,
+        audio_path,
+        output_path,
+        shortest=shortest,
+        clip_start=clip_start,
+    )
 
 
 def still_image_with_audio(image_path, audio_path, output_path):
@@ -76,7 +82,9 @@ def still_image_with_audio(image_path, audio_path, output_path):
     return os.path.abspath(output_path)
 
 
-def remux_audio_onto_video(video_path, audio_path, output_path, shortest=True):
+def remux_audio_onto_video(
+    video_path, audio_path, output_path, shortest=True, clip_start=0
+):
     ffmpeg = _require_inputs(
         video_path,
         audio_path,
@@ -88,25 +96,35 @@ def remux_audio_onto_video(video_path, audio_path, output_path, shortest=True):
         "-y",
         "-loglevel",
         "error",
-        "-i",
-        video_path,
-        "-i",
-        audio_path,
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "320k",
-        "-ar",
-        "48000",
-        "-movflags",
-        "+faststart",
     ]
+    try:
+        start = float(clip_start or 0)
+    except (TypeError, ValueError):
+        start = 0.0
+    if start > 0:
+        cmd.extend(["-ss", str(start)])
+    cmd.extend(
+        [
+            "-i",
+            video_path,
+            "-i",
+            audio_path,
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "320k",
+            "-ar",
+            "48000",
+            "-movflags",
+            "+faststart",
+        ]
+    )
     if shortest:
         cmd.append("-shortest")
     cmd.append(output_path)

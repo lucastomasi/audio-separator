@@ -336,7 +336,7 @@ def supervise(job_file: str) -> int:
 
     job = json.loads(Path(job_file).read_text(encoding="utf-8"))
     exp = job["exp"]
-    occupancy.acquire(occupancy.HOLD_TRAIN, exp)
+    occupancy.adopt(occupancy.HOLD_TRAIN, exp)
     try:
         import rvc_train
 

@@ -24,7 +24,7 @@ from audio_text import (
     STEM_SOLO_VOZ,
     stem_choice_to_list,
 )
-from exports import copy_to_downloads, export_label, open_exports_dir, song_stem
+from exports import copy_to_downloads, current_song_stem, export_label, open_exports_dir
 from ui_status import (
     KIND_ERROR,
     KIND_OK,
@@ -67,10 +67,14 @@ UVR_MODELS = [
     "UVR-MDX-NET-Inst_HQ_4.onnx",
 ]
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-mdxnet_models_dir = os.path.join(BASE_DIR, "mdx_models")
+package_mdx_dir = os.path.join(BASE_DIR, "mdx_models")
+mdxnet_models_dir = os.path.join(
+    __import__("app_env").data_dir(), "mdx_models"
+)
 output_dir = os.path.join(
     __import__("app_env").data_dir(), "Trabajos", "Separar"
 )
+os.makedirs(mdxnet_models_dir, exist_ok=True)
 
 
 def _audio_path(value):
@@ -147,11 +151,21 @@ def get_hash(filepath):
     return file_hash.hexdigest()[:18]
 
 
+def _mdx_config_path():
+    writable = os.path.join(mdxnet_models_dir, "data.json")
+    if os.path.isfile(writable):
+        return writable
+    return os.path.join(package_mdx_dir, "data.json")
+
+
 def ensure_uvr_model(filename, progress=None):
     """Use ONNX already on disk or in the local can. Never download mid-job."""
     dest = os.path.join(mdxnet_models_dir, filename)
     if os.path.isfile(dest) and os.path.getsize(dest) > 0:
         return dest
+    bundled = os.path.join(package_mdx_dir, filename)
+    if os.path.isfile(bundled) and os.path.getsize(bundled) > 0:
+        return bundled
     try:
         from pathlib import Path
 
@@ -160,6 +174,7 @@ def ensure_uvr_model(filename, progress=None):
         can_file = can_root() / "mdx_models" / filename
         if can_file.is_file() and can_file.stat().st_size > 0:
             _tick(progress, 0.05, f"Usando modelo UVR local: {filename}")
+            os.makedirs(mdxnet_models_dir, exist_ok=True)
             _link_or_copy(can_file, Path(dest))
             return dest
     except Exception:
@@ -203,7 +218,7 @@ def process_uvr_task(
     if remove_files_output_dir:
         remove_directory_contents(output_dir)
 
-    with open(os.path.join(mdxnet_models_dir, "data.json")) as infile:
+    with open(_mdx_config_path()) as infile:
         mdx_model_params = json.load(infile)
 
     song_output_dir = os.path.join(output_dir, song_id)
@@ -424,7 +439,13 @@ def save_audio(audio_opt: np.ndarray, final_sr: int, output_audio_path: str, tar
     except Exception as e:
         logger.error(e)
         logger.error(f"Error saving {output_audio_path}, performing fallback to WAV")
-        output_audio_path = output_audio_path.replace(f"_converted.{target_format}", ".wav")
+        wav_path = output_audio_path.replace(f"_converted.{target_format}", ".wav")
+        if wav_path == output_audio_path:
+            wav_path = os.path.splitext(output_audio_path)[0] + ".wav"
+        sf.write(wav_path, audio_opt, final_sr)
+        if not os.path.isfile(wav_path) or os.path.getsize(wav_path) == 0:
+            raise
+        output_audio_path = wav_path
 
     return output_audio_path
 
@@ -485,6 +506,28 @@ def _drop_separate_work(paths):
         shutil.rmtree(song_dir, ignore_errors=True)
 
 
+def _cleanup_separate_temps(media_file=None):
+    """Remove 44.1 kHz stereo copies created for UVR."""
+    root = os.path.abspath(output_dir)
+    if not os.path.isdir(root):
+        return
+    names = set()
+    if media_file:
+        names.add(
+            f"{os.path.splitext(os.path.basename(str(media_file)))[0]}_44100_stereo.wav"
+        )
+    try:
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if name.endswith("_44100_stereo.wav") or name in names:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
 def _separate_error_message(error):
     return fail("uvr", error, MSG_SEPARATE)
 
@@ -510,9 +553,9 @@ def sound_separate(
     progress=gr.Progress(),
 ):
     yield (
-        None,
-        None,
-        None,
+        gr.update(),
+        gr.update(),
+        gr.update(),
         status_update(KIND_RUN, RUN_STATUS),
         gr.update(interactive=False, value="Separando…"),
     )
@@ -520,6 +563,16 @@ def sound_separate(
         import occupancy
 
         occupancy.acquire(occupancy.HOLD_UVR)
+        try:
+            import library
+
+            library.set_session_meta(
+                last_vocal_path=None,
+                last_vocal_song=None,
+                last_vocal_source=None,
+            )
+        except Exception:
+            pass
         try:
             vocal, background, files, status, button = _sound_separate(
                 media_file, stem, main, dereverb, vocal_effects, background_effects,
@@ -536,6 +589,7 @@ def sound_separate(
             )
         finally:
             occupancy.release(occupancy.HOLD_UVR)
+            _cleanup_separate_temps(media_file)
             try:
                 from mdx_model import clear_ort_sessions
 
@@ -546,9 +600,9 @@ def sound_separate(
     except Exception as error:
         message = _separate_error_message(error)
         yield (
-            None,
-            None,
-            None,
+            gr.update(),
+            gr.update(),
+            gr.update(),
             status_update(KIND_ERROR, message),
             unlock_run_button(),
         )
@@ -571,7 +625,7 @@ def _sound_separate(
     media_file = _audio_path(media_file)
     if not media_file or not os.path.isfile(media_file):
         raise ValueError("Falta el archivo de audio.")
-    song = song_stem(source_name if isinstance(source_name, dict) else media_file)
+    song = current_song_stem(source_name if isinstance(source_name, dict) else media_file)
 
     stem = stem_choice_to_list(stem)
     if not stem:
@@ -696,7 +750,11 @@ def _sound_separate(
         try:
             import library
 
-            library.set_session_meta(last_vocal_path=os.path.abspath(vocal_out))
+            library.set_session_meta(
+                last_vocal_path=os.path.abspath(vocal_out),
+                last_vocal_song=song,
+                last_vocal_source=os.path.abspath(media_file),
+            )
         except Exception:
             logger.exception("no guardé last_vocal_path")
     status = (
