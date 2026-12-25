@@ -54,6 +54,8 @@ Los zip **no** van en git. Se arman en un Mac Intel (o Rosetta) que ya tenga Pyt
 
 Cerrar la ventana no corta un train ya largado. No relances el mismo nombre si sigue corriendo.
 
+**Ajustes → Actualizaciones:** Buscar actualizaciones y Actualizar app. En un clone usa git; en el `.app` copia solo el código y deja modelos, venvs y biblioteca. Después hay que cerrar y volver a abrir.
+
 ## Desarrollo (manual, equivalente al .app)
 
 ```bash

@@ -63,6 +63,10 @@ class GuiWiringTests(unittest.TestCase):
             "lyric_job": (13, 5),
             "lock_tts_install_button": (0, 2),
             "install_tts_job": (0, 4),
+            "lock_check_updates_button": (0, 2),
+            "check_updates_job": (0, 5),
+            "lock_apply_update_button": (0, 2),
+            "apply_update_job": (0, 4),
             "_use_recent": (1, 2),
             "_use_last_vocal": (0, 2),
             "_refresh_train_recent": (0, 1),
@@ -190,6 +194,9 @@ class GuiHeadlessCopyTests(unittest.TestCase):
         self.assertIn("Abrir carpeta", text)
         self.assertIn("Video descargado", text)
         self.assertIn("~/Downloads/Audio Separator/", text)
+        self.assertIn("Actualizaciones", text)
+        self.assertIn("Buscar actualizaciones", text)
+        self.assertIn("Actualizar app", text)
 
 
 if __name__ == "__main__":

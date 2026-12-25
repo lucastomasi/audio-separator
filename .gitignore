@@ -49,6 +49,7 @@ library/train_runs/
 build/
 
 # Bytecode & test caches
+.installed_commit
 *.py[cod]
 *$py.class
 *.so
