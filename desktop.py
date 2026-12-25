@@ -14,6 +14,10 @@ from app_env import host as env_host, pick_port
 from app_security import TOKEN_ENV, TOKEN_HEADER, TOKEN_QUERY, ensure_token
 
 HOST = env_host()
+WINDOW_WIDTH = 1360
+WINDOW_HEIGHT = 880
+WINDOW_MIN_SIZE = (1040, 700)
+WINDOW_MAX_SIZE = (1440, 920)
 SPLASH = """<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -204,6 +208,39 @@ def _report_launch_failure():
         pass
 
 
+def preferred_window_size(screen_width=None, screen_height=None):
+    """Panoramic desktop window, clamped to the available screen."""
+    width = WINDOW_WIDTH
+    height = WINDOW_HEIGHT
+    min_w, min_h = WINDOW_MIN_SIZE
+    max_w, max_h = WINDOW_MAX_SIZE
+    if screen_width and screen_height:
+        usable_w = max(min_w, int(screen_width) - 80)
+        usable_h = max(min_h, int(screen_height) - 100)
+        width = min(max_w, usable_w, max(WINDOW_WIDTH, int(screen_width * 0.72)))
+        height = min(max_h, usable_h, max(WINDOW_HEIGHT, int(screen_height * 0.78)))
+        if width < int(height * 1.45):
+            width = min(usable_w, max_w, max(width, int(height * 1.5)))
+    width = max(min_w, int(width))
+    height = max(min_h, int(height))
+    if height >= width:
+        height = min_h
+    return width, height
+
+
+def _primary_screen_size():
+    try:
+        import webview
+
+        screens = getattr(webview, "screens", None) or []
+        if not screens:
+            return None, None
+        screen = screens[0]
+        return getattr(screen, "width", None), getattr(screen, "height", None)
+    except Exception:
+        return None, None
+
+
 def resolve_server(token, probe_timeout=1.5):
     """Pick a port we own. Never attach to a foreign local listener."""
     from app_env import pick_port
@@ -233,13 +270,16 @@ def main():
     port, url, already = resolve_server(token)
     threading.Thread(target=warmup_vc_worker, daemon=True).start()
 
+    screen_w, screen_h = _primary_screen_size()
+    width, height = preferred_window_size(screen_w, screen_h)
     window = webview.create_window(
         "Audio Separator",
         url if already else None,
         html=None if already else SPLASH,
-        width=980,
-        height=760,
-        min_size=(760, 620),
+        width=width,
+        height=height,
+        min_size=WINDOW_MIN_SIZE,
+        resizable=True,
         text_select=False,
     )
 

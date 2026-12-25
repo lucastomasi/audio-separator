@@ -88,6 +88,11 @@ body::-webkit-scrollbar,
   flex-direction: column !important;
 }
 
+.gradio-container .main,
+.gradio-container .main.fillable {
+  padding: 4px 2px 8px !important;
+}
+
 [data-testid="status-tracker"].hide,
 .wrap.hide {
   display: none !important;
@@ -344,6 +349,25 @@ div.progress-bar {
   min-height: 72px !important;
   max-height: 88px !important;
   height: 80px !important;
+}
+
+.gradio-container .auto-margin,
+.lyric-text,
+#chords-out,
+.lyric-text textarea,
+#chords-out textarea {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  align-self: stretch !important;
+}
+
+.step .form > .lyric-text,
+.step .form > #chords-out {
+  flex: 1 1 100% !important;
+  width: 100% !important;
 }
 
 .lyric-text textarea,
@@ -748,6 +772,49 @@ button.primary[disabled],
   align-items: stretch !important;
 }
 
+.desk-split {
+  align-items: stretch !important;
+  gap: 12px !important;
+  width: 100% !important;
+}
+
+.desk-pane {
+  min-width: 0 !important;
+  gap: 8px !important;
+}
+
+.desk-results .audio-container,
+.desk-pane .audio-container:has(audio),
+.desk-pane .audio-container:has(.waveform-container),
+.desk-pane .audio-container:has(canvas) {
+  min-height: 132px !important;
+}
+
+.desk-results .file-preview,
+.desk-pane .file-preview {
+  min-height: 88px !important;
+}
+
+@media (min-width: 980px) {
+  .gradio-container {
+    padding: 10px 16px 12px !important;
+  }
+
+  .lyric-text textarea {
+    min-height: 240px !important;
+  }
+
+  #chords-out textarea {
+    min-height: 320px !important;
+  }
+
+  .step .audio-container:has(audio),
+  .step .audio-container:has(.waveform-container),
+  .step .audio-container:has(canvas) {
+    min-height: 140px !important;
+  }
+}
+
 :focus-visible {
   outline: 3px solid rgba(0, 122, 255, 0.45) !important;
   outline-offset: 1px !important;
@@ -870,11 +937,21 @@ a[download],
   .clip-row,
   .field-row,
   .action-row,
+  .desk-split,
   .gradio-container .row {
     flex-wrap: nowrap !important;
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 8px !important;
+  }
+
+  .desk-pane,
+  .desk-split > *,
+  .desk-split .column {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
   }
 
   .clip-row > *,
@@ -902,6 +979,14 @@ a[download],
     min-width: 0 !important;
     width: auto !important;
     flex: 0 1 auto !important;
+  }
+
+  .step .form > .lyric-text,
+  .step .form > #chords-out,
+  .step .form > .lyric-text textarea,
+  .step .form > #chords-out textarea {
+    width: 100% !important;
+    flex: 1 1 100% !important;
   }
 
   .step label,

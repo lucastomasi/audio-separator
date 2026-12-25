@@ -126,6 +126,43 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertIn(".overflow-dropdown", self.css)
         self.assertIn('[data-testid="status-tracker"].hide', self.css)
         self.assertNotIn(".gradio-container .wrap {", self.css)
+        self.assertIn("max-width: none !important;", self.css)
+        self.assertIn(".gradio-container .main.fillable", self.css)
+        self.assertIn(".gradio-container .auto-margin", self.css)
+        self.assertIn(".desk-split", self.css)
+        self.assertIn(".desk-pane", self.css)
+        self.assertIn("@media (min-width: 980px)", self.css)
+        self.assertIn("min-height: 240px !important;", self.css)
+        self.assertIn("min-height: 320px !important;", self.css)
+
+    def test_desktop_window_is_panoramic_and_resizable(self):
+        import desktop
+
+        self.assertGreaterEqual(desktop.WINDOW_WIDTH, 1320)
+        self.assertLessEqual(desktop.WINDOW_WIDTH, 1400)
+        self.assertGreaterEqual(desktop.WINDOW_HEIGHT, 860)
+        self.assertLessEqual(desktop.WINDOW_HEIGHT, 900)
+        self.assertGreater(desktop.WINDOW_WIDTH / desktop.WINDOW_HEIGHT, 1.45)
+        self.assertEqual(desktop.WINDOW_MIN_SIZE[0] >= 980, True)
+        self.assertIn("resizable=True", self.desktop)
+        self.assertNotIn("width=980", self.desktop)
+        self.assertNotIn("height=760", self.desktop)
+        wide = desktop.preferred_window_size(1920, 1080)
+        self.assertGreaterEqual(wide[0], 1320)
+        self.assertGreater(wide[0], wide[1])
+        compact = desktop.preferred_window_size(1280, 800)
+        self.assertGreaterEqual(compact[0], desktop.WINDOW_MIN_SIZE[0])
+        self.assertGreaterEqual(compact[1], desktop.WINDOW_MIN_SIZE[1])
+        self.assertLessEqual(compact[0], 1280)
+        self.assertLessEqual(compact[1], 800)
+
+    def test_desktop_tabs_use_split_panes(self):
+        self.assertGreaterEqual(self.app.count('elem_classes=["desk-split"]'), 6)
+        self.assertIn('elem_classes=["desk-pane", "desk-results"]', self.app)
+        self.assertIn('elem_classes=["lyric-text"]', self.app)
+        self.assertIn("lines=12", self.app)
+        self.assertIn("lines=22", self.app)
+        self.assertIn("fill_width=True", self.app)
 
     def test_pwa_chrome_matches_app_background(self):
         bg = _css_var(self.css, "--as-bg").lower()
