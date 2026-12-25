@@ -100,6 +100,53 @@ class RvcEngineTests(unittest.TestCase):
         self.assertEqual(kwargs["pitch"], 2)
         self.assertEqual(kwargs["index_rate"], 0.8)
         self.assertEqual(kwargs["filter_radius"], 0)
+        self.assertEqual(kwargs["rms_mix_rate"], 0.25)
+
+    def test_convert_passes_rms_and_guide(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        audio = os.path.join(tmp.name, "v.wav")
+        model = os.path.join(tmp.name, "m.pth")
+        guide = os.path.join(tmp.name, "g.wav")
+        out = os.path.join(tmp.name, "out.wav")
+        for path in (audio, model, guide, out):
+            with open(path, "wb") as handle:
+                handle.write(b"data")
+        with mock.patch("occupancy.snapshot", return_value=None):
+            with mock.patch.object(rvc_engine, "require_support_models"):
+                with mock.patch.object(rvc_engine, "sync_support_into_applio"):
+                    with mock.patch.object(rvc_engine, "_scan_model"):
+                        with mock.patch.object(rvc_engine, "run_vc_infer", return_value=out) as infer:
+                            rvc_engine.convert_voice(
+                                audio,
+                                model,
+                                rms_mix_rate=0.0,
+                                guide_f0_audio=guide,
+                                melody_strength=0.4,
+                                copy_downloads=False,
+                            )
+        kwargs = infer.call_args.kwargs
+        self.assertEqual(kwargs["rms_mix_rate"], 0.0)
+        self.assertEqual(kwargs["guide_f0_audio"], guide)
+        self.assertEqual(kwargs["melody_strength"], 0.4)
+
+    def test_sync_skips_readonly_package(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        hubert = os.path.join(tmp.name, "hubert_base")
+        os.makedirs(hubert)
+        rmvpe = os.path.join(tmp.name, "rmvpe.pt")
+        with open(rmvpe, "wb") as handle:
+            handle.write(b"r")
+        vc = os.path.join(tmp.name, "vc")
+        os.makedirs(vc)
+        with mock.patch.object(rvc_engine, "require_support_models", return_value=(hubert, rmvpe)):
+            with mock.patch.object(rvc_engine, "vc_root", return_value=vc):
+                with mock.patch.object(rvc_engine, "_package_writable", return_value=False):
+                    with mock.patch.object(rvc_engine, "_replace_with_link") as link:
+                        rvc_engine.sync_support_into_applio()
+        link.assert_not_called()
+        self.assertEqual(os.environ.get("AUDIO_SEPARATOR_HUBERT_DIR"), hubert)
 
     def test_hubert_pth_upload_is_ignored(self):
         from app_jobs import load_support_weights
@@ -158,9 +205,10 @@ class RvcEngineTests(unittest.TestCase):
             with mock.patch("library.find_index_for_model", return_value=None):
                 with mock.patch("library.place_voice_file") as place:
                     with mock.patch("rvc_engine.convert_voice", return_value=tmp.name) as convert:
-                        rvc_job(tmp.name, model)
+                        rvc_job(tmp.name, model, pitch=3)
         place.assert_not_called()
         self.assertEqual(convert.call_args.args[1], model)
+        self.assertEqual(convert.call_args.kwargs["pitch"], 3)
 
     def test_sync_support_into_applio_links_local_files(self):
         tmp = tempfile.TemporaryDirectory()

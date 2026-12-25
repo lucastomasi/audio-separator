@@ -114,6 +114,21 @@ class RvcTrainTests(unittest.TestCase):
                 rvc_train._prepare_dataset([{"orig_name": "a.wav"}], "demo")
         self.assertIn("al menos un audio", str(ctx.exception))
 
+    def test_resume_requires_matching_fingerprint(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        exp = rvc_train.Path(tmp.name) / "exp"
+        feat = exp / "extracted"
+        feat.mkdir(parents=True)
+        (feat / "a.npy").write_bytes(b"x")
+        src = rvc_train.Path(tmp.name) / "a.wav"
+        src.write_bytes(b"wav-one")
+        self.assertFalse(rvc_train._can_resume_features(exp, [str(src)]))
+        rvc_train._write_fingerprint(exp, rvc_train._dataset_fingerprint([str(src)]))
+        self.assertTrue(rvc_train._can_resume_features(exp, [str(src)]))
+        src.write_bytes(b"wav-two-changed")
+        self.assertFalse(rvc_train._can_resume_features(exp, [str(src)]))
+
     def test_features_ready_needs_npy(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

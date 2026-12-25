@@ -104,7 +104,10 @@ try:
 except (FileNotFoundError, json.JSONDecodeError, KeyError):
     train_dtype = torch.float32
 
-experiment_dir = os.path.join(current_dir, "logs", model_name)
+_logs_root = os.environ.get("AUDIO_SEPARATOR_RVC_LOGS") or os.path.join(
+    current_dir, "logs"
+)
+experiment_dir = os.path.join(_logs_root, model_name)
 config_save_path = os.path.join(experiment_dir, "config.json")
 dataset_path = os.path.join(experiment_dir, "sliced_audios")
 model_info_path = os.path.join(experiment_dir, "model_info.json")
@@ -256,7 +259,11 @@ def main():
 
         # Clean up unnecessary files
         for root, dirs, files in os.walk(
-            os.path.join(now_dir, "logs", model_name), topdown=False
+            os.path.join(
+                os.environ.get("AUDIO_SEPARATOR_RVC_LOGS") or os.path.join(now_dir, "logs"),
+                model_name,
+            ),
+            topdown=False,
         ):
             for name in files:
                 file_path = os.path.join(root, name)

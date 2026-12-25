@@ -70,7 +70,114 @@ class VcRunnerWorkerTests(unittest.TestCase):
         self.assertEqual(job["pitch"], 1)
         self.assertEqual(job["index_rate"], 0.7)
         self.assertTrue(job["split_audio"])
+        self.assertEqual(job["rms_mix_rate"], 0.25)
         stop.assert_called()
+
+    def test_run_vc_infer_keeps_zero_rates_and_guide(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        audio = os.path.join(tmp.name, "in.wav")
+        model = os.path.join(tmp.name, "m.pth")
+        guide = os.path.join(tmp.name, "guide.wav")
+        for path in (audio, model, guide):
+            with open(path, "wb") as handle:
+                handle.write(b"RIFF" + b"\x00" * 80)
+
+        class FakeProc:
+            def __init__(self):
+                self.stdin_lines = []
+                self._reply_path = None
+
+            def poll(self):
+                return None
+
+            class _In:
+                def __init__(self, outer):
+                    self.outer = outer
+
+                def write(self, data):
+                    self.outer.stdin_lines.append(data)
+                    job = json.loads(data)
+                    out = job["output"]
+                    with open(out, "wb") as handle:
+                        handle.write(b"RIFF" + b"\x00" * 80)
+                    self.outer._reply_path = out
+
+                def flush(self):
+                    pass
+
+            @property
+            def stdin(self):
+                return self._In(self)
+
+            class _Out:
+                def __init__(self, outer):
+                    self.outer = outer
+
+                def readline(self):
+                    return json.dumps({"ok": True, "path": self.outer._reply_path}) + "\n"
+
+            @property
+            def stdout(self):
+                return self._Out(self)
+
+        fake = FakeProc()
+        with mock.patch("app_env.data_dir", return_value=tmp.name):
+            with mock.patch.object(vc_runner, "_get_worker", return_value=fake):
+                with mock.patch.object(vc_runner, "_stop_unlocked"):
+                    vc_runner.run_vc_infer(
+                        audio,
+                        model,
+                        index_rate=0.0,
+                        protect=0.0,
+                        rms_mix_rate=0.0,
+                        guide_f0_audio=guide,
+                        melody_strength=0.6,
+                    )
+        job = json.loads(fake.stdin_lines[0])
+        self.assertEqual(job["index_rate"], 0.0)
+        self.assertEqual(job["protect"], 0.0)
+        self.assertEqual(job["rms_mix_rate"], 0.0)
+        self.assertEqual(job["melody_strength"], 0.6)
+        self.assertTrue(job["guide_f0_audio"].endswith("guide.wav"))
+        self.assertFalse(job["split_audio"])
+
+    def test_ask_times_out_when_worker_hangs(self):
+        class HangProc:
+            def poll(self):
+                return None
+
+            class _In:
+                def write(self, data):
+                    pass
+
+                def flush(self):
+                    pass
+
+            stdin = _In()
+
+            class _Out:
+                def readline(self):
+                    import time as _t
+
+                    _t.sleep(2)
+                    return ""
+
+                def fileno(self):
+                    raise OSError("no fd")
+
+            stdout = _Out()
+
+        with self.assertRaises(ValueError) as ctx:
+            vc_runner._ask(HangProc(), {"cmd": "ping"}, timeout=0.2)
+        self.assertIn("Timeout", str(ctx.exception))
+
+    def test_spawn_closes_log_in_parent(self):
+        import inspect
+
+        src = inspect.getsource(vc_runner._spawn_worker)
+        self.assertIn("log.close()", src)
+        self.assertIn("apply_thread_env", src)
 
     def test_infer_output_is_exportable(self):
         import exports

@@ -80,33 +80,66 @@ def _silence_events(path):
 
 
 def _write_speech(src, regions):
+    """Cut speech regions with the concat demuxer (no giant filter_complex)."""
     ffmpeg = ffmpeg_binary()
     if not ffmpeg:
         raise ValueError("No encuentro ffmpeg.")
-    parts = []
-    labels = []
-    for index, (start, end) in enumerate(regions):
-        parts.append(
-            f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[s{index}]"
-        )
-        labels.append(f"[s{index}]")
-    filt = ";".join(parts) + f";{''.join(labels)}concat=n={len(regions)}:v=0:a=1[out]"
     dest_dir = tempfile.mkdtemp(prefix="train_prep_")
     dest = os.path.join(dest_dir, "habla.wav")
-    cmd = [
-        ffmpeg,
-        "-y",
-        "-i",
-        src,
-        "-filter_complex",
-        filt,
-        "-map",
-        "[out]",
-        dest,
-    ]
-    proc = subprocess.run(cmd, capture_output=True)
-    if proc.returncode != 0 or not os.path.isfile(dest) or os.path.getsize(dest) == 0:
-        raise ValueError(NO_SPEECH)
+    part_paths = []
+    batch = 24
+    for index, (start, end) in enumerate(regions):
+        part = os.path.join(dest_dir, f"p{index:04d}.wav")
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-ss",
+            f"{float(start):.3f}",
+            "-to",
+            f"{float(end):.3f}",
+            "-i",
+            src,
+            "-acodec",
+            "pcm_s16le",
+            part,
+        ]
+        proc = subprocess.run(cmd, capture_output=True)
+        if proc.returncode != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
+            raise ValueError(NO_SPEECH)
+        part_paths.append(part)
+
+    def _concat(paths, out_path):
+        list_path = out_path + ".txt"
+        with open(list_path, "w", encoding="utf-8") as handle:
+            for path in paths:
+                safe = path.replace("'", "'\\''")
+                handle.write(f"file '{safe}'\n")
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            list_path,
+            "-c",
+            "copy",
+            out_path,
+        ]
+        proc = subprocess.run(cmd, capture_output=True)
+        if proc.returncode != 0 or not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
+            raise ValueError(NO_SPEECH)
+
+    if len(part_paths) <= batch:
+        _concat(part_paths, dest)
+        return dest
+    merged = []
+    for offset in range(0, len(part_paths), batch):
+        chunk_out = os.path.join(dest_dir, f"batch_{offset:04d}.wav")
+        _concat(part_paths[offset : offset + batch], chunk_out)
+        merged.append(chunk_out)
+    _concat(merged, dest)
     return dest
 
 

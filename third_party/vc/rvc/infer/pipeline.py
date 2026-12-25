@@ -288,6 +288,11 @@ class Pipeline:
             f0 *= pow(2, pitch / 12)
         # quantizing f0 to 255 buckets to make coarse f0
         f0bak = f0.copy()
+        return self._quantize_f0(f0bak)
+
+    def _quantize_f0(self, f0):
+        f0 = np.asarray(f0, dtype=np.float64)
+        f0bak = f0.copy()
         f0_mel = 1127 * np.log(1 + f0 / 700)
         f0_mel[f0_mel > 0] = (f0_mel[f0_mel > 0] - self.f0_mel_min) * 254 / (
             self.f0_mel_max - self.f0_mel_min
@@ -297,6 +302,59 @@ class Pipeline:
         f0_coarse = np.rint(f0_mel).astype(int)
 
         return f0_coarse, f0bak
+
+    def _blend_guide_f0(
+        self,
+        pitch,
+        pitchf,
+        audio_pad,
+        p_len,
+        f0_method,
+        pitch_shift=0,
+        guide_f0_audio=None,
+        melody_strength=0.0,
+        filter_radius=0,
+    ):
+        """Mix RMVPE contour of the original vocal into the converted F0."""
+        strength = float(melody_strength or 0.0)
+        if not guide_f0_audio or strength <= 0:
+            return pitch, pitchf
+        if not os.path.isfile(str(guide_f0_audio)):
+            return pitch, pitchf
+        try:
+            from rvc.lib.utils import load_audio
+        except Exception:
+            return pitch, pitchf
+        try:
+            guide = load_audio(str(guide_f0_audio), self.sample_rate)
+        except Exception as error:
+            print(f"guide F0 audio skipped: {error}")
+            return pitch, pitchf
+        if guide is None or getattr(guide, "size", 0) < self.window:
+            return pitch, pitchf
+        guide_pad = np.pad(guide, (self.t_pad, self.t_pad), mode="reflect")
+        _coarse_g, f0_guide = self.get_f0(
+            guide_pad,
+            p_len,
+            f0_method or "rmvpe",
+            int(pitch_shift or 0),
+            False,
+            1.0,
+            False,
+            155.0,
+            filter_radius,
+        )
+        src = np.asarray(pitchf, dtype=np.float64)
+        guide_f0 = np.asarray(f0_guide, dtype=np.float64)
+        n = min(len(src), len(guide_f0), int(p_len))
+        if n <= 0:
+            return pitch, pitchf
+        blended = src.copy()
+        voiced = (src[:n] > 0) & (guide_f0[:n] > 0)
+        blended[:n][voiced] = (1.0 - strength) * src[:n][voiced] + strength * guide_f0[:n][
+            voiced
+        ]
+        return self._quantize_f0(blended)
 
     def voice_conversion(
         self,
@@ -414,6 +472,8 @@ class Pipeline:
         proposed_pitch,
         proposed_pitch_threshold,
         filter_radius=0,
+        guide_f0_audio=None,
+        melody_strength=0.0,
     ):
         """
         The main pipeline function for performing voice conversion.
@@ -467,12 +527,13 @@ class Pipeline:
         audio_pad = np.pad(audio, (self.t_pad, self.t_pad), mode="reflect")
         p_len = audio_pad.shape[0] // self.window
         sid = torch.tensor(sid, device=self.device).unsqueeze(0).long()
+        pitch_shift = int(pitch or 0)
         if pitch_guidance:
             pitch, pitchf = self.get_f0(
                 audio_pad,
                 p_len,
                 f0_method,
-                pitch,
+                pitch_shift,
                 f0_autotune,
                 f0_autotune_strength,
                 proposed_pitch,
@@ -481,6 +542,17 @@ class Pipeline:
             )
             pitch = pitch[:p_len]
             pitchf = pitchf[:p_len]
+            pitch, pitchf = self._blend_guide_f0(
+                pitch,
+                pitchf,
+                audio_pad,
+                p_len,
+                f0_method,
+                pitch_shift=pitch_shift,
+                guide_f0_audio=guide_f0_audio,
+                melody_strength=melody_strength,
+                filter_radius=filter_radius,
+            )
             if self.device == "mps":
                 pitchf = pitchf.astype(np.float32)
             pitch = torch.tensor(pitch, device=self.device).unsqueeze(0).long()
