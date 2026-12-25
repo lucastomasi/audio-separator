@@ -88,19 +88,29 @@ from app_jobs import (
 
 APP_THEME = gr.themes.Soft(
     primary_hue="blue",
-    secondary_hue="slate",
-    neutral_hue="slate",
+    secondary_hue="gray",
+    neutral_hue="gray",
     radius_size=gr.themes.sizes.radius_md,
+    font=["-apple-system", "BlinkMacSystemFont", "SF Pro Text", "Helvetica Neue", "sans-serif"],
 ).set(
-    button_primary_background_fill="#007AFF",
-    button_primary_background_fill_hover="#0066d6",
+    button_primary_background_fill="#0071E3",
+    button_primary_background_fill_hover="#0062CC",
     button_primary_text_color="white",
     button_secondary_background_fill="#E8E8ED",
     button_secondary_background_fill_hover="#DCDCE0",
+    button_secondary_text_color="#1D1D1F",
     block_background_fill="#FFFFFF",
+    block_border_color="#E5E5EA",
+    block_label_text_color="#1D1D1F",
+    block_title_text_color="#1D1D1F",
+    body_text_color="#1D1D1F",
+    body_text_color_subdued="#515154",
     background_fill_primary="#F2F2F7",
+    background_fill_secondary="#FFFFFF",
     border_color_primary="#D1D1D6",
+    input_background_fill="#FFFFFF",
     checkbox_label_text_weight="500",
+    shadow_drop="0 1px 2px rgba(0,0,0,0.04)",
 )
 
 UI_CSS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.css")
@@ -256,11 +266,13 @@ def get_gui():
                                 clip_start = gr.Textbox(
                                     label="Inicio (m:ss)",
                                     placeholder="0:15",
+                                    lines=1,
                                     scale=1,
                                 )
                                 clip_end = gr.Textbox(
                                     label="Fin (m:ss)",
                                     placeholder="0:25",
+                                    lines=1,
                                     scale=1,
                                 )
                                 clip_btn = gr.Button(
@@ -273,7 +285,7 @@ def get_gui():
                                     "Cargar demo", variant="secondary"
                                 )
                         with gr.Tab("YouTube"):
-                            with gr.Row():
+                            with gr.Row(elem_classes=["clip-row"], equal_height=False):
                                 url_media_gui = url_media_conf()
                                 url_button_gui = url_button_conf()
                             want_video = gr.Checkbox(
@@ -289,28 +301,9 @@ def get_gui():
                         "En Intel tarda minutos; no cierres la ventana.",
                         elem_classes=["hint"],
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         stem_gui = stem_conf()
                         target_format_gui = format_conf()
-                    button_base = button_conf()
-                    with gr.Row():
-                        vocal_out = out_audio("Voz")
-                        background_out = out_audio("Instrumental")
-                    output_base = output_conf()
-                    gr.Markdown(
-                        "Salida en Descargas. Usá **Mostrar en Finder** (no el ícono ↓).",
-                        elem_classes=["hint"],
-                    )
-                    with gr.Row(elem_classes=["action-row"]):
-                        open_folder_btn = gr.Button(
-                            "Mostrar en Finder", variant="secondary"
-                        )
-                        nueva_btn = gr.Button(
-                            "Nueva canción", variant="secondary"
-                        )
-                        cancel_btn = gr.Button(
-                            "Cancelar", variant="secondary"
-                        )
                     with gr.Accordion("Opciones avanzadas", open=False):
                         with gr.Row():
                             main_gui = main_conf()
@@ -390,6 +383,26 @@ def get_gui():
                                 background_compressor_release_ms_gui = (
                                     background_compressor_release_ms_conf()
                                 )
+                    with gr.Row(elem_classes=["action-row"]):
+                        button_base = button_conf()
+                        cancel_btn = gr.Button(
+                            "Cancelar", variant="secondary"
+                        )
+                        nueva_btn = gr.Button(
+                            "Nueva canción", variant="secondary"
+                        )
+                    with gr.Row(elem_classes=["field-row"]):
+                        vocal_out = out_audio("Voz")
+                        background_out = out_audio("Instrumental")
+                    output_base = output_conf()
+                    gr.Markdown(
+                        "Salida en Descargas. Usá **Mostrar en Finder** (no el ícono ↓).",
+                        elem_classes=["hint"],
+                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        open_folder_btn = gr.Button(
+                            "Mostrar en Finder", variant="secondary"
+                        )
 
             with gr.Tab("3 Convertir", id="convertir"):
                 with gr.Group(elem_classes=["step"]):
@@ -404,7 +417,7 @@ def get_gui():
                         sources=["upload"],
                         buttons=[],
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"], equal_height=False):
                         rvc_pick = gr.Dropdown(
                             label="Modelo",
                             choices=_rvc_choices,
@@ -444,15 +457,17 @@ def get_gui():
                         step=1,
                         label="Tono (semitonos)",
                     )
-                    rvc_btn = gr.Button(
-                        "Convertir voz",
-                        variant="primary",
-                        elem_id="rvc-btn",
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        rvc_btn = gr.Button(
+                            "Convertir voz",
+                            variant="primary",
+                            elem_id="rvc-btn",
+                        )
                     rvc_audio = out_audio("Voz convertida")
-                    open_rvc_btn = gr.Button(
-                        "Mostrar en Finder", variant="secondary"
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        open_rvc_btn = gr.Button(
+                            "Mostrar en Finder", variant="secondary"
+                        )
                     with gr.Accordion("Si no trajo la voz", open=False):
                         use_sep_btn = gr.Button(
                             "Usar voz separada", variant="secondary"
@@ -465,7 +480,7 @@ def get_gui():
             with gr.Tab("4 Unir", id="unir"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Unir", elem_classes=["panel-title"])
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         remix_voice = gr.Audio(
                             label="Voz",
                             type="filepath",
@@ -482,7 +497,7 @@ def get_gui():
                         "Falta la voz y el instrumental.",
                         elem_classes=["hint"],
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         remix_delay = gr.Slider(
                             -2000,
                             2000,
@@ -494,7 +509,7 @@ def get_gui():
                             False,
                             label="Igualar duración al instrumental",
                         )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         remix_voice_db = gr.Slider(
                             -20, 12, value=0, step=1, label="Volumen voz (dB)"
                         )
@@ -505,19 +520,21 @@ def get_gui():
                             step=1,
                             label="Volumen instrumental (dB)",
                         )
-                    remix_btn = gr.Button(
-                        "Unir",
-                        variant="primary",
-                        elem_id="join-btn",
-                        interactive=False,
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        remix_btn = gr.Button(
+                            "Unir",
+                            variant="primary",
+                            elem_id="join-btn",
+                            interactive=False,
+                        )
                     remix_audio = out_audio("Unión")
                     remix_file = out_file("Archivo unido")
-                    open_join_btn = gr.Button(
-                        "Mostrar en Finder", variant="secondary"
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        open_join_btn = gr.Button(
+                            "Mostrar en Finder", variant="secondary"
+                        )
                     with gr.Accordion("Video y portada", open=False):
-                        with gr.Row():
+                        with gr.Row(elem_classes=["field-row"]):
                             remux_video_in = gr.File(
                                 label="Video o imagen",
                                 file_types=[
@@ -540,18 +557,19 @@ def get_gui():
                                 sources=["upload"],
                                 buttons=[],
                             )
-                        remux_btn = gr.Button(
-                            "Pegar audio al video o a la imagen", variant="secondary"
-                        )
+                        with gr.Row(elem_classes=["action-row"]):
+                            remux_btn = gr.Button(
+                                "Pegar audio al video o a la imagen", variant="secondary"
+                            )
                         remux_file = out_file("MP4 unido")
-                        with gr.Row():
+                        with gr.Row(elem_classes=["field-row"]):
                             cover_title = gr.Textbox(
-                                label="Título", placeholder="Nombre del tema"
+                                label="Título", placeholder="Nombre del tema", lines=1
                             )
                             cover_artist = gr.Textbox(
-                                label="Artista", placeholder="Opcional"
+                                label="Artista", placeholder="Opcional", lines=1
                             )
-                        with gr.Row():
+                        with gr.Row(elem_classes=["action-row"]):
                             cover_btn = gr.Button(
                                 "Portada local", variant="secondary"
                             )
@@ -583,7 +601,7 @@ def get_gui():
                         sources=["upload"],
                         buttons=[],
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         lyric_vocal = gr.Audio(
                             label="Voz separada (opcional)",
                             type="filepath",
@@ -615,24 +633,19 @@ def get_gui():
                         choices=_rvc_choices,
                         value=_rvc_value,
                         filterable=True,
+                        elem_classes=["model-search"],
                     )
                     lyric_text = gr.Textbox(
                         label="Nueva letra",
                         lines=8,
                         placeholder="Una frase por línea",
+                        elem_classes=["lyric-text"],
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["field-row"]):
                         lyric_lang = gr.Dropdown(
                             choices=["es", "en", "pt", "fr", "it"],
                             value="es",
                             label="Idioma",
-                        )
-                        lyric_melody = gr.Slider(
-                            0.0,
-                            1.0,
-                            value=0.0,
-                            step=0.05,
-                            label="Fuerza de melodía original",
                         )
                         lyric_pitch = gr.Slider(
                             -12,
@@ -641,29 +654,40 @@ def get_gui():
                             step=1,
                             label="Tono (semitonos)",
                         )
-                    with gr.Row():
-                        lyric_voice_db = gr.Slider(
-                            -20, 12, value=0, step=1, label="Volumen voz (dB)"
+                    with gr.Accordion("Ajustes de mezcla", open=False):
+                        lyric_melody = gr.Slider(
+                            0.0,
+                            1.0,
+                            value=0.0,
+                            step=0.05,
+                            label="Fuerza de melodía original",
                         )
-                        lyric_inst_db = gr.Slider(
-                            -20, 12, value=0, step=1, label="Volumen base (dB)"
+                        with gr.Row(elem_classes=["field-row"]):
+                            lyric_voice_db = gr.Slider(
+                                -20, 12, value=0, step=1, label="Volumen voz (dB)"
+                            )
+                            lyric_inst_db = gr.Slider(
+                                -20, 12, value=0, step=1, label="Volumen base (dB)"
+                            )
+                            lyric_fmt = gr.Radio(
+                                choices=["wav", "mp3"],
+                                value="wav",
+                                label="Formato",
+                            )
+                    with gr.Row(elem_classes=["action-row"]):
+                        lyric_btn = gr.Button(
+                            "Cambiar letra",
+                            variant="primary",
+                            elem_id="lyric-btn",
                         )
-                        lyric_fmt = gr.Radio(
-                            choices=["wav", "mp3"],
-                            value="wav",
-                            label="Formato",
-                        )
-                    lyric_btn = gr.Button(
-                        "Cambiar letra",
-                        variant="primary",
-                        elem_id="lyric-btn",
-                    )
-                    lyric_voice_out = out_audio("Voz nueva")
-                    lyric_final_out = out_audio("Canción final")
+                    with gr.Row(elem_classes=["field-row"]):
+                        lyric_voice_out = out_audio("Voz nueva")
+                        lyric_final_out = out_audio("Canción final")
                     lyric_file = out_file("Archivo descargable")
-                    open_lyric_btn = gr.Button(
-                        "Mostrar en Finder", variant="secondary"
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        open_lyric_btn = gr.Button(
+                            "Mostrar en Finder", variant="secondary"
+                        )
 
             with gr.Tab("Acordes", id="acordes"):
                 with gr.Group(elem_classes=["step"]):
@@ -674,12 +698,13 @@ def get_gui():
                         "Formas abiertas típicas de guitarra y patrón root-5 de bajo.",
                         elem_classes=["hint"],
                     )
-                    chords_btn = gr.Button(
-                        "Estimar acordes",
-                        variant="primary",
-                        elem_id="chords-btn",
-                        interactive=False,
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        chords_btn = gr.Button(
+                            "Estimar acordes",
+                            variant="primary",
+                            elem_id="chords-btn",
+                            interactive=False,
+                        )
                     chords_out = gr.Textbox(
                         label="Acordes y tablatura",
                         interactive=False,
@@ -688,9 +713,10 @@ def get_gui():
                         elem_id="chords-out",
                     )
                     chords_file = out_file("Texto en Descargas")
-                    open_chords_btn = gr.Button(
-                        "Mostrar en Finder", variant="secondary"
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        open_chords_btn = gr.Button(
+                            "Mostrar en Finder", variant="secondary"
+                        )
 
             with gr.Tab("Entrenar", id="entrenar") as entrenar_tab:
                 with gr.Group(elem_classes=["step"]):
@@ -704,7 +730,7 @@ def get_gui():
                         elem_classes=["hint"],
                     )
                     train_name = gr.Textbox(
-                        label="Nombre", placeholder="mi_voz"
+                        label="Nombre", placeholder="mi_voz", lines=1
                     )
                     _recent_choices = _lib_ui.recent_media()
                     train_recent = gr.Dropdown(
@@ -712,7 +738,7 @@ def get_gui():
                         choices=_recent_choices,
                         value=_recent_choices[0][1] if _recent_choices else None,
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["action-row"]):
                         use_recent_btn = gr.Button(
                             "Elegir este", variant="secondary"
                         )
@@ -744,14 +770,15 @@ def get_gui():
                         step=1,
                         label="Epochs (CPU Intel: 10 de prueba)",
                     )
-                    train_btn = gr.Button(
-                        "Entrenar",
-                        variant="primary",
-                        elem_id="train-btn",
-                    )
+                    with gr.Row(elem_classes=["action-row"]):
+                        train_btn = gr.Button(
+                            "Entrenar",
+                            variant="primary",
+                            elem_id="train-btn",
+                        )
 
             with gr.Tab("Ajustes", id="ajustes"):
-                with gr.Tabs():
+                with gr.Tabs(elem_id="settings-tabs"):
                     with gr.Tab("Instalación"):
                         with gr.Group(elem_classes=["step"]):
                             gr.Markdown("Instalación", elem_classes=["panel-title"])
@@ -760,11 +787,12 @@ def get_gui():
                                 "Solo baja lo que falte; si ya están en disco, no toca.",
                                 elem_classes=["hint"],
                             )
-                            install_btn = gr.Button(
-                                "Completar instalación",
-                                variant="primary" if _need_install else "secondary",
-                                elem_id="install-btn",
-                            )
+                            with gr.Row(elem_classes=["action-row"]):
+                                install_btn = gr.Button(
+                                    "Completar instalación",
+                                    variant="primary" if _need_install else "secondary",
+                                    elem_id="install-btn",
+                                )
                             install_log = gr.Textbox(
                                 label="Registro de instalación",
                                 interactive=False,
@@ -776,11 +804,12 @@ def get_gui():
                                 tts_status_text(),
                                 elem_classes=["hint"],
                             )
-                            tts_install_btn = gr.Button(
-                                "Instalar voces TTS",
-                                variant="secondary",
-                                elem_id="tts-install-btn",
-                            )
+                            with gr.Row(elem_classes=["action-row"]):
+                                tts_install_btn = gr.Button(
+                                    "Instalar voces TTS",
+                                    variant="secondary",
+                                    elem_id="tts-install-btn",
+                                )
                             tts_install_log = gr.Textbox(
                                 label="Registro TTS",
                                 interactive=False,
@@ -795,7 +824,7 @@ def get_gui():
                                 "Los modelos de voz (.pth) se cargan directamente en Convertir.",
                                 elem_classes=["hint"],
                             )
-                            with gr.Row():
+                            with gr.Row(elem_classes=["field-row"]):
                                 rvc_hubert = gr.File(
                                     label="hubert (.pt o carpeta zip)",
                                     file_types=[".pt", ".pth"],
@@ -803,7 +832,7 @@ def get_gui():
                                 rvc_rmvpe = gr.File(
                                     label="rmvpe.pt", file_types=[".pt", ".pth"]
                                 )
-                            with gr.Row():
+                            with gr.Row(elem_classes=["field-row"]):
                                 rvc_g = gr.File(
                                     label="f0G40k.pth", file_types=[".pth", ".pt"]
                                 )
