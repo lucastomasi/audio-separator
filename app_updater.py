@@ -40,6 +40,7 @@ MSG_AVAILABLE = "Hay una actualización disponible."
 
 _CODE_FILES = frozenset(BUNDLE_PY) | {
     "ui.css",
+    "ui.js",
     "convert_rvc.sh",
     "requirements-macos.txt",
     "requirements-vc.txt",

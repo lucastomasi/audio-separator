@@ -104,6 +104,7 @@ while IFS= read -r f; do
   cp -f "$ROOT/$f" "$APPDIR/$f"
 done < <("$SRC_VENV/bin/python" -c "from bundle_py import BUNDLE_PY; print('\\n'.join(BUNDLE_PY))")
 cp -f "$ROOT/ui.css" "$APPDIR/ui.css"
+cp -f "$ROOT/ui.js" "$APPDIR/ui.js"
 cp -f "$ROOT/NOTICE.md" "$APPDIR/NOTICE.md"
 cp -f "$ROOT/LICENSE" "$APPDIR/LICENSE"
 mkdir -p "$APPDIR/pwa"

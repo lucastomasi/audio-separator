@@ -100,35 +100,49 @@ from app_jobs import (
 )
 
 APP_THEME = gr.themes.Soft(
-    primary_hue="blue",
-    secondary_hue="gray",
-    neutral_hue="gray",
+    primary_hue="stone",
+    secondary_hue="stone",
+    neutral_hue="stone",
     radius_size=gr.themes.sizes.radius_md,
     font=["-apple-system", "BlinkMacSystemFont", "SF Pro Text", "Helvetica Neue", "sans-serif"],
 ).set(
-    button_primary_background_fill="#0071E3",
-    button_primary_background_fill_hover="#0062CC",
-    button_primary_text_color="white",
-    button_secondary_background_fill="#E8E8ED",
-    button_secondary_background_fill_hover="#DCDCE0",
-    button_secondary_text_color="#1D1D1F",
-    block_background_fill="#FFFFFF",
-    block_border_color="#E5E5EA",
-    block_label_text_color="#1D1D1F",
-    block_title_text_color="#1D1D1F",
-    body_text_color="#1D1D1F",
-    body_text_color_subdued="#515154",
-    background_fill_primary="#F2F2F7",
-    background_fill_secondary="#FFFFFF",
-    border_color_primary="#D1D1D6",
+    button_primary_background_fill="#1C1915",
+    button_primary_background_fill_hover="#2C2822",
+    button_primary_text_color="#F6F1E6",
+    button_secondary_background_fill="#EFEBE3",
+    button_secondary_background_fill_hover="#E4DDD0",
+    button_secondary_text_color="#1C1915",
+    block_background_fill="#FFFCF7",
+    block_border_color="#D9D2C5",
+    block_label_text_color="#1C1915",
+    block_title_text_color="#1C1915",
+    body_text_color="#1C1915",
+    body_text_color_subdued="#4A453C",
+    background_fill_primary="#F4F2EC",
+    background_fill_secondary="#FFFCF7",
+    border_color_primary="#D9D2C5",
     input_background_fill="#FFFFFF",
     checkbox_label_text_weight="500",
-    shadow_drop="0 1px 2px rgba(0,0,0,0.04)",
+    shadow_drop="0 10px 28px rgba(28,25,21,0.06)",
 )
 
-UI_CSS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.css")
+_UI_DIR = os.path.dirname(os.path.abspath(__file__))
+UI_CSS_PATH = os.path.join(_UI_DIR, "ui.css")
 with open(UI_CSS_PATH, encoding="utf-8") as css_file:
     UI_CSS = css_file.read()
+UI_JS_PATH = os.path.join(_UI_DIR, "ui.js")
+with open(UI_JS_PATH, encoding="utf-8") as js_file:
+    UI_JS = js_file.read()
+
+BRAND_HTML = """
+<div class="brand-lockup">
+  <img class="brand-mark" src="/pwa/icon-192.png" width="46" height="46" alt="">
+  <div class="brand-text">
+    <div class="brand-name">Audio Separator</div>
+    <div class="brand-lede">Separá, cambiá la voz y uní. Todo corre en esta Mac.</div>
+  </div>
+</div>
+"""
 
 
 def _convert_interactive():
@@ -240,11 +254,7 @@ def get_gui():
     ) as app:
         with gr.Row(elem_classes=["app-chrome"]):
             with gr.Column(scale=1, min_width=220):
-                gr.Markdown("# Audio Separator", elem_classes=["app-header"])
-                gr.Markdown(
-                    "Separá, cambiá la voz y uní. Todo corre en esta Mac.",
-                    elem_classes=["lede"],
-                )
+                gr.HTML(BRAND_HTML, elem_classes=["app-header"])
             license_badge = gr.Markdown(
                 license_badge_markdown(),
                 elem_classes=["premium-badge"],
@@ -522,7 +532,7 @@ def get_gui():
                             output_base = output_conf()
                             gr.Markdown(
                                 "Salida en `~/Downloads/Audio Separator/<canción>/`. "
-                                "Usá **Abrir carpeta** (no el ícono ↓).",
+                                "Usá **Abrir carpeta**.",
                                 elem_classes=["hint"],
                             )
                             with gr.Row(elem_classes=["action-row"]):
@@ -928,6 +938,7 @@ def get_gui():
                         )
                     chords_out = gr.Textbox(
                         label="Acordes y tablatura",
+                        placeholder="Los acordes y la tablatura aparecen acá después de estimar.",
                         interactive=False,
                         lines=22,
                         max_lines=36,
@@ -1856,7 +1867,8 @@ def launch_kwargs(**overrides):
         ssr_mode=False,
         theme=APP_THEME,
         css=UI_CSS,
-        head=app_security._HEAD_TOKEN_JS,
+        js=UI_JS,
+        head=app_security._HEAD_TOKEN_JS + "<script>" + UI_JS + "</script>",
         favicon_path=os.path.join(os.path.dirname(__file__), "pwa", "icon-192.png"),
         footer_links=[],
         inbrowser=False,

@@ -31,19 +31,19 @@ SPLASH = """<!DOCTYPE html>
       align-items: center;
       justify-content: center;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-      background: #F2F2F7;
-      color: #1D1D1F;
+      background: #F4F2EC;
+      color: #1C1915;
       -webkit-font-smoothing: antialiased;
     }
     .card { text-align: center; padding: 2rem; }
     h1 { font-size: 1.45rem; margin: 0 0 .4rem; font-weight: 700; letter-spacing: -0.03em; }
-    p { margin: 0; color: #515154; font-size: 0.9rem; }
+    p { margin: 0; color: #4A453C; font-size: 0.9rem; }
     .bar {
       width: 120px; height: 3px; margin: 18px auto 0; overflow: hidden;
-      border-radius: 3px; background: #E5E5EA;
+      border-radius: 3px; background: #E4DDD0;
     }
     .bar i {
-      display: block; width: 40%; height: 100%; background: #0071E3;
+      display: block; width: 40%; height: 100%; background: #C9A227;
       animation: slide 1.1s ease-in-out infinite;
     }
     @keyframes slide {
@@ -51,9 +51,9 @@ SPLASH = """<!DOCTYPE html>
       100% { transform: translateX(320%); }
     }
     @media (prefers-color-scheme: dark) {
-      body { background: #1C1C1E; color: #F5F5F7; }
-      p { color: #98989D; }
-      .bar { background: #3A3A3C; }
+      body { background: #070708; color: #F6F1E6; }
+      p { color: #C9C2B4; }
+      .bar { background: #2A2A2E; }
     }
   </style>
 </head>

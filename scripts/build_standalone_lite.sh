@@ -30,6 +30,7 @@ mkdir -p "$PRED" "$EMB"
 cp -f "$ROOT/install_rvc_assets.py" "$APPDIR/install_rvc_assets.py"
 cp -f "$ROOT/app.py" "$APPDIR/app.py"
 cp -f "$ROOT/ui.css" "$APPDIR/ui.css"
+cp -f "$ROOT/ui.js" "$APPDIR/ui.js"
 
 echo "==> Zip lite"
 ZIP="$ROOT/dist/Audio-Separator-macOS-Intel-Lite.zip"
