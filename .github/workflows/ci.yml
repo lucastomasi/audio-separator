@@ -16,6 +16,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: ffmpeg for lyric, YouTube, and remux tests
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          command -v ffmpeg
+          ffmpeg -version | head -1
       - name: Resolver pins (Intel Mac files must be internally satisfiable)
         run: |
           python -m pip install -U pip
@@ -39,4 +46,5 @@ jobs:
           yt-dlp requests urllib3
           pedalboard picklescan safetensors pywebview
           torch torchaudio onnxruntime
+          cryptography imageio-ffmpeg
       - run: PYTHONPATH=. python -m unittest discover -s tests -q

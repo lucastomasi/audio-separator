@@ -23,3 +23,6 @@ urllib3==2.5.0
 pywebview
 safetensors
 cryptography
+faster-whisper==1.2.1
+ctranslate2==4.6.0
+tokenizers>=0.13,<1

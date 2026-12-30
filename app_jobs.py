@@ -34,11 +34,15 @@ from ui_status import (
     READY as READY_STATUS,
     MSG_CHORDS,
     MSG_LYRIC,
+    MSG_TRANSCRIBE,
     MSG_TTS_INSTALL,
+    MSG_ASR_INSTALL,
     MSG_UPDATE,
     RUN_CHORDS,
     RUN_LYRIC,
+    RUN_TRANSCRIBE,
     RUN_TTS_INSTALL,
+    RUN_ASR_INSTALL,
     RUN_UPDATE_APPLY,
     RUN_UPDATE_CHECK,
     RUN_CLIP,
@@ -730,6 +734,8 @@ def reset_job():
             "Cuando descargues, van a "
             "`~/Downloads/Audio Separator/<canción>/`."
         ),
+        "",
+        "",
     )
 
 
@@ -910,6 +916,9 @@ def rvc_job(
     train_files=None,
     allow_same=False,
     pitch=0,
+    index_rate=0.75,
+    protect=0.33,
+    rms_mix_rate=0.25,
     progress=gr.Progress(),
 ):
     import library
@@ -958,14 +967,29 @@ def rvc_job(
             progress(0.35, desc="Convirtiendo voz…")
         except Exception:
             pass
+        try:
+            index_rate = float(index_rate)
+        except (TypeError, ValueError):
+            index_rate = 0.75
+        try:
+            protect = float(protect)
+        except (TypeError, ValueError):
+            protect = 0.33
+        try:
+            rms_mix_rate = float(rms_mix_rate)
+        except (TypeError, ValueError):
+            rms_mix_rate = 0.25
+        if not index_path:
+            index_rate = 0.0
         out_path = convert_voice(
             audio_path,
             model_path,
             index_path=index_path,
             pitch=int(pitch or 0),
-            index_rate=0.75 if index_path else 0.0,
+            index_rate=index_rate,
             f0_method="rmvpe",
-            protect=0.33,
+            protect=protect,
+            rms_mix_rate=rms_mix_rate,
         )
         try:
             progress(1.0, desc="Listo")
@@ -1080,7 +1104,7 @@ def remux_job(video_path, audio_path, progress=gr.Progress()):
         if image:
             note = "Imagen + audio (AAC 320k)."
         else:
-            note = "Video + audio nuevo (AAC 320k, video copy)."
+            note = "Video + audio nuevo (H.264 + AAC 320k)."
         folder = os.path.dirname(saved) if saved else song_exports_dir(song)
         return saved, _ok(f"{note} {saved_status(folder, [saved] if saved else [])}")
     except ValueError as error:
@@ -1098,6 +1122,7 @@ def chords_job(audio_path, progress=gr.Progress()):
             raise ValueError("Elegí una canción en Canción.")
         import occupancy
 
+        occupancy.clear_cancel()
         occupancy.acquire(occupancy.HOLD_CHORDS)
         try:
             try:
@@ -1191,6 +1216,131 @@ def tts_status_text():
         return "Faltan voces TTS. Instalalas acá."
 
 
+def asr_status_text():
+    try:
+        from lyrics_asr import asr_status_line
+
+        return asr_status_line()
+    except Exception:
+        return "Falta el transcriptor de letra. Instalalo acá."
+
+
+def lock_asr_install_button():
+    return (
+        gr.update(interactive=False, value="Instalando transcriptor…"),
+        status_update(KIND_RUN, RUN_ASR_INSTALL),
+    )
+
+
+def unlock_asr_install_button():
+    return gr.update(interactive=True, value="Instalar transcriptor")
+
+
+def install_asr_job(progress=gr.Progress()):
+    unlock = unlock_asr_install_button()
+    lines = []
+
+    def _log(msg):
+        lines.append(str(msg))
+        try:
+            progress(min(0.95, len(lines) / 6), desc=str(msg)[:80])
+        except Exception:
+            pass
+
+    try:
+        from lyrics_asr import asr_status_line, install_asr_assets, missing_asr_assets
+
+        install_asr_assets(log=_log)
+        left = missing_asr_assets()
+        if left:
+            return (
+                status_update(KIND_ERROR, "Instalación del transcriptor incompleta."),
+                "\n".join(lines[-12:]),
+                asr_status_line(),
+                unlock,
+            )
+        note = asr_status_line()
+        return _ok(note), "\n".join(lines[-12:]) or note, note, unlock
+    except Exception as error:
+        return (
+            _err("install_asr_job", error, MSG_ASR_INSTALL),
+            MSG_ASR_INSTALL,
+            asr_status_text(),
+            unlock,
+        )
+
+
+def _vocal_for_lyrics(song_path, vocal_path, inst_path):
+    vocal_path = _gradio_path(vocal_path)
+    song_path = _gradio_path(song_path)
+    inst_path = _gradio_path(inst_path)
+    if vocal_path and os.path.isfile(vocal_path):
+        return vocal_path
+    source = song_path if song_path and os.path.isfile(song_path) else None
+    if not source:
+        raise ValueError("Cargá la canción o la voz separada para transcribir la letra.")
+    from lyric_swap import _ensure_stems, work_dir
+    import tempfile
+
+    work = tempfile.mkdtemp(prefix="letra_asr_", dir=work_dir())
+    vocal, _inst = _ensure_stems(source, None, inst_path, work)
+    return vocal
+
+
+def transcribe_lyrics_job(
+    song_path,
+    vocal_path,
+    inst_path,
+    language="es",
+    force=False,
+    progress=gr.Progress(),
+):
+    blocked = _premium_block("lyric")
+    if blocked:
+        return _keep(), _keep(), status_update(KIND_ERROR, blocked)
+    song_path = _gradio_path(song_path)
+    vocal_path = _gradio_path(vocal_path)
+    inst_path = _gradio_path(inst_path)
+    if not song_path and not vocal_path:
+        return _keep(), _keep(), _keep()
+    try:
+        progress(0.08, desc=RUN_TRANSCRIBE)
+    except Exception:
+        pass
+    try:
+        from lyrics_asr import load_cached_transcript, transcribe_vocal, transcript_text
+
+        vocal = _vocal_for_lyrics(song_path, vocal_path, inst_path)
+        cached = None if force else load_cached_transcript(vocal)
+        if cached:
+            text = transcript_text(cached)
+            return (
+                text,
+                text,
+                _ok("Letra original en caché. Editá solo las líneas que quieras cambiar."),
+            )
+        # Spanish by default; Whisper auto-detects the sung language.
+        payload = transcribe_vocal(
+            vocal,
+            language=None,
+            force=bool(force),
+            progress=progress,
+        )
+        text = transcript_text(payload)
+        lang = payload.get("language") or language or "es"
+        return (
+            text,
+            text,
+            _ok(
+                f"Letra original lista ({lang}). Editá solo las líneas que quieras cambiar."
+            ),
+        )
+    except ValueError as error:
+        return _keep(), _keep(), _err("transcribe_lyrics_job", error, MSG_TRANSCRIBE)
+    except Exception as error:
+        return _keep(), _keep(), _err("transcribe_lyrics_job", error, MSG_TRANSCRIBE)
+
+
 def install_tts_job(progress=gr.Progress()):
     unlock = unlock_tts_install_button()
     lines = []
@@ -1249,6 +1399,7 @@ def lyric_job(
     import occupancy
 
     try:
+        occupancy.clear_cancel()
         occupancy.acquire(occupancy.HOLD_LYRIC)
     except ValueError as error:
         return keep[0], keep[1], keep[2], _err("lyric_job", error, MSG_LYRIC), unlock
@@ -1260,6 +1411,27 @@ def lyric_job(
         vocal_path = _gradio_path(vocal_path)
         inst_path = _gradio_path(inst_path)
         ref_audio = _gradio_path(ref_audio)
+        original_lyrics = None
+        phrase_timings = None
+        try:
+            from lyrics_asr import (
+                lines_from_transcript,
+                load_cached_transcript,
+                timings_from_transcript,
+                transcript_text,
+            )
+
+            vocal_for_cache = vocal_path if vocal_path and os.path.isfile(str(vocal_path)) else None
+            cached = load_cached_transcript(vocal_for_cache) if vocal_for_cache else None
+            if cached:
+                original_lyrics = transcript_text(cached)
+                phrase_timings = timings_from_transcript(cached)
+                if not lines_from_transcript(cached):
+                    original_lyrics = None
+                    phrase_timings = None
+        except Exception:
+            original_lyrics = None
+            phrase_timings = None
         result = swap_lyrics(
             lyrics,
             song_path=song_path,
@@ -1273,6 +1445,8 @@ def lyric_job(
             pitch=int(pitch or 0),
             voice_db=float(voice_db or 0),
             instrumental_db=float(instrumental_db or 0),
+            original_lyrics=original_lyrics,
+            phrase_timings=phrase_timings,
             progress=progress,
         )
         song = current_song_stem(song_path or inst_path or vocal_path)

@@ -214,6 +214,42 @@ def _ref_clip(vocal_path: str, dest: str, seconds: float = 10.0) -> str:
 S3_SR = 24000
 
 
+def _copy_vocal_slice(vocal_path: str, start: float, end: float, dest: str) -> str:
+    wave, _ = audio_io.load(vocal_path, mono=True, sr=SR)
+    a = max(0, int(round(float(start) * SR)))
+    b = min(wave.shape[0], int(round(float(end) * SR)))
+    clip = wave[a:b] if b > a else np.zeros(int(0.08 * SR), dtype=np.float32)
+    sf.write(dest, clip, SR)
+    return dest
+
+
+def align_edited_lines(
+    new_lines: list[str],
+    original_lines: list[str] | None,
+    timings: list[tuple[float, float]] | None,
+    vocal_path: str,
+) -> list[tuple[str, float, float, bool]]:
+    """Map each edited line to the original phrase timing.
+
+    Returns (new_text, start, end, unchanged).
+    """
+    if original_lines and timings and len(original_lines) == len(timings):
+        if len(new_lines) != len(original_lines):
+            from lyrics_asr import LINE_MISMATCH
+
+            raise ValueError(LINE_MISMATCH)
+        from lyrics_asr import normalize_lyric_line
+
+        aligned = []
+        for new, old, (start, end) in zip(new_lines, original_lines, timings):
+            unchanged = normalize_lyric_line(new) == normalize_lyric_line(old)
+            aligned.append((new, float(start), float(end), unchanged))
+        return aligned
+    intervals = detect_vocal_intervals(vocal_path)
+    assigned = assign_lines_to_intervals(new_lines, intervals)
+    return [(line, start, end, False) for line, start, end in assigned]
+
+
 def swap_lyrics(
     lyrics: str,
     *,
@@ -228,6 +264,8 @@ def swap_lyrics(
     pitch: int = 0,
     voice_db: float = 0.0,
     instrumental_db: float = 0.0,
+    original_lyrics: str | None = None,
+    phrase_timings: list[tuple[float, float]] | None = None,
     progress=None,
 ) -> dict:
     import tts_clone
@@ -242,24 +280,31 @@ def swap_lyrics(
             progress(0.15, desc="Buscando frases…")
         except Exception:
             pass
-    intervals = detect_vocal_intervals(vocal)
-    assigned = assign_lines_to_intervals(lines, intervals)
+    original_lines = split_lyric_lines(original_lyrics or "")
+    assigned = align_edited_lines(lines, original_lines or None, phrase_timings, vocal)
     ref = ref_audio_path if ref_audio_path and os.path.isfile(str(ref_audio_path)) else None
     if not ref:
         ref = _ref_clip(vocal, os.path.join(work, "ref.wav"))
     clips = []
     mode_key = (mode or "zero-shot").lower()
     use_rvc = "rvc" in mode_key or "biblioteca" in mode_key
-    if use_rvc and not tts_clone.piper_ready():
-        raise ValueError(tts_clone.MISSING_TTS)
-    if not use_rvc and not tts_clone.chatterbox_ready() and not tts_clone._hf_token():
-        raise ValueError(tts_clone.MISSING_TTS)
-    for index, (line, start, end) in enumerate(assigned):
+    needs_tts = any(not unchanged for _line, _start, _end, unchanged in assigned)
+    if needs_tts:
+        if use_rvc and not tts_clone.piper_ready():
+            raise ValueError(tts_clone.MISSING_TTS)
+        if not use_rvc and not tts_clone.chatterbox_ready() and not tts_clone._hf_token():
+            raise ValueError(tts_clone.MISSING_TTS)
+    for index, (line, start, end, unchanged) in enumerate(assigned):
         if progress:
             try:
-                progress(0.2 + 0.5 * index / max(1, len(assigned)), desc="Sintetizando letra…")
+                progress(0.2 + 0.5 * index / max(1, len(assigned)), desc="Armando frases…")
             except Exception:
                 pass
+        fitted = os.path.join(work, f"line_{index:03d}.wav")
+        if unchanged:
+            _copy_vocal_slice(vocal, start, end, fitted)
+            clips.append((fitted, start, end, True))
+            continue
         raw = os.path.join(work, f"line_{index:03d}_raw.wav")
         tts_clone.synthesize_line(
             line,
@@ -268,15 +313,40 @@ def swap_lyrics(
             language=language or "es",
             out_path=raw,
         )
-        fitted = os.path.join(work, f"line_{index:03d}.wav")
         fit_duration(raw, fitted, max(0.08, end - start))
-        clips.append((fitted, start, end))
+        clips.append((fitted, start, end, False))
     inst_dur = float(audio_io.get_duration(filename=inst))
-    raw_vocal = os.path.join(work, "new_vocal_raw.wav")
-    assemble_vocal(clips, inst_dur, raw_vocal)
-    voiced = raw_vocal
     model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else None
-    if model:
+    keep_original_phrases = bool(original_lines and phrase_timings)
+    if model and keep_original_phrases:
+        from rvc_engine import convert_voice
+
+        converted_clips = []
+        for index, (path, start, end, unchanged) in enumerate(clips):
+            if unchanged:
+                converted_clips.append((path, start, end))
+                continue
+            if progress:
+                try:
+                    progress(0.72, desc="Pasando la voz clonada…")
+                except Exception:
+                    pass
+            converted = convert_voice(
+                path,
+                model,
+                pitch=int(pitch or 0),
+                copy_downloads=False,
+                guide_f0_audio=vocal if float(melody_strength or 0) > 0 else None,
+                melody_strength=float(melody_strength or 0.0),
+            )
+            converted_clips.append((converted, start, end))
+        clips_for_mix = converted_clips
+    else:
+        clips_for_mix = [(path, start, end) for path, start, end, _unchanged in clips]
+    raw_vocal = os.path.join(work, "new_vocal_raw.wav")
+    assemble_vocal(clips_for_mix, inst_dur, raw_vocal)
+    voiced = raw_vocal
+    if model and not keep_original_phrases:
         if progress:
             try:
                 progress(0.78, desc="Pasando la voz clonada…")

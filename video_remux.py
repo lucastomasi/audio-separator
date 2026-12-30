@@ -82,6 +82,19 @@ def still_image_with_audio(image_path, audio_path, output_path):
     return os.path.abspath(output_path)
 
 
+def _video_codec_args(video_path):
+    """Copy H.264; transcode anything else so QuickTime can open the MP4."""
+    try:
+        from youtube_lib import probe_video_codecs
+
+        video_codec, _audio_codec, _container = probe_video_codecs(video_path)
+    except Exception:
+        video_codec = None
+    if video_codec in {"h264", "avc1"}:
+        return ["-c:v", "copy"]
+    return ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast"]
+
+
 def remux_audio_onto_video(
     video_path, audio_path, output_path, shortest=True, clip_start=0
 ):
@@ -113,8 +126,11 @@ def remux_audio_onto_video(
             "0:v:0",
             "-map",
             "1:a:0",
-            "-c:v",
-            "copy",
+        ]
+    )
+    cmd.extend(_video_codec_args(video_path))
+    cmd.extend(
+        [
             "-c:a",
             "aac",
             "-b:a",

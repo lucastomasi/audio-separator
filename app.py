@@ -81,6 +81,10 @@ from app_jobs import (
     lock_tts_install_button,
     install_tts_job,
     tts_status_text,
+    lock_asr_install_button,
+    install_asr_job,
+    asr_status_text,
+    transcribe_lyrics_job,
     update_version_text,
     update_detail_idle,
     lock_check_updates_button,
@@ -617,6 +621,31 @@ def get_gui():
                                 step=1,
                                 label="Tono (semitonos)",
                             )
+                            with gr.Accordion("Ajustes de conversión", open=False):
+                                rvc_index_rate = gr.Slider(
+                                    0.0,
+                                    1.0,
+                                    value=0.75,
+                                    step=0.05,
+                                    label="Índice (index_rate)",
+                                    info="Más alto: más parecido al modelo. Sin .index no se usa.",
+                                )
+                                rvc_protect = gr.Slider(
+                                    0.0,
+                                    0.5,
+                                    value=0.33,
+                                    step=0.01,
+                                    label="Protección (protect)",
+                                    info="Protege consonantes y respiraciones.",
+                                )
+                                rvc_rms = gr.Slider(
+                                    0.0,
+                                    1.0,
+                                    value=0.25,
+                                    step=0.05,
+                                    label="Mezcla de volumen (rms_mix_rate)",
+                                    info="0 = volumen del modelo. 1 = volumen de la voz original.",
+                                )
                             with gr.Row(elem_classes=["action-row"]):
                                 rvc_btn = gr.Button(
                                     "Convertir voz",
@@ -863,12 +892,25 @@ def get_gui():
                             min_width=280,
                             elem_classes=["desk-pane", "desk-results"],
                         ):
+                            lyric_original = gr.Textbox(
+                                label="Letra original",
+                                lines=12,
+                                interactive=False,
+                                placeholder="La letra original aparece acá, una frase por línea.",
+                                elem_classes=["lyric-text"],
+                            )
                             lyric_text = gr.Textbox(
                                 label="Nueva letra",
                                 lines=12,
-                                placeholder="Una frase por línea",
+                                placeholder="Se completa con la letra original. Editá solo lo que quieras cambiar.",
                                 elem_classes=["lyric-text"],
                             )
+                            with gr.Row(elem_classes=["action-row"]):
+                                lyric_retranscribe_btn = gr.Button(
+                                    "Volver a transcribir",
+                                    variant="secondary",
+                                    elem_id="lyric-retranscribe-btn",
+                                )
                             with gr.Row(elem_classes=["field-row"]):
                                 lyric_lang = gr.Dropdown(
                                     choices=["es", "en", "pt", "fr", "it"],
@@ -892,7 +934,7 @@ def get_gui():
                                 lyric_melody = gr.Slider(
                                     0.0,
                                     1.0,
-                                    value=0.0,
+                                    value=0.75,
                                     step=0.05,
                                     label="Fuerza de melodía original",
                                 )
@@ -1124,6 +1166,22 @@ def get_gui():
                                         interactive=False,
                                         lines=6,
                                         max_lines=10,
+                                    )
+                                    asr_install_status = gr.Markdown(
+                                        asr_status_text(),
+                                        elem_classes=["hint"],
+                                    )
+                                    with gr.Row(elem_classes=["action-row"]):
+                                        asr_install_btn = gr.Button(
+                                            "Instalar transcriptor",
+                                            variant="secondary",
+                                            elem_id="asr-install-btn",
+                                        )
+                                    asr_install_log = gr.Textbox(
+                                        label="Registro del transcriptor",
+                                        interactive=False,
+                                        lines=4,
+                                        max_lines=8,
                                     )
                     with gr.Tab("Biblioteca"):
                         with gr.Group(elem_classes=["step"]):
@@ -1358,6 +1416,8 @@ def get_gui():
                 lyric_btn,
                 yt_files,
                 yt_save_hint,
+                lyric_original,
+                lyric_text,
             ],
         )
         clip_lock = clip_btn.click(
@@ -1456,7 +1516,16 @@ def get_gui():
         )
         convert_event = convert_lock.then(
             rvc_job,
-            inputs=[rvc_in, rvc_pick, train_dataset, rvc_same, rvc_pitch],
+            inputs=[
+                rvc_in,
+                rvc_pick,
+                train_dataset,
+                rvc_same,
+                rvc_pitch,
+                rvc_index_rate,
+                rvc_protect,
+                rvc_rms,
+            ],
             outputs=[rvc_audio, remix_voice, status, rvc_btn],
             show_progress="full",
             concurrency_limit=1,
@@ -1656,6 +1725,12 @@ def get_gui():
                 occupancy.cancel_current()
             except Exception:
                 pass
+            try:
+                from vc_runner import stop_vc_worker
+
+                stop_vc_worker()
+            except Exception:
+                pass
             return status_update(KIND_OK, "Cancelado.")
 
         tts_lock = tts_install_btn.click(
@@ -1795,6 +1870,32 @@ def get_gui():
             lyric_song,
             show_progress="hidden",
         )
+        lyric_transcribe_event = lyric_vocal.change(
+            transcribe_lyrics_job,
+            inputs=[lyric_song, lyric_vocal, lyric_inst, lyric_lang],
+            outputs=[lyric_original, lyric_text, status],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        lyric_retranscribe_btn.click(
+            lambda song, vocal, inst, lang: transcribe_lyrics_job(
+                song, vocal, inst, lang, force=True
+            ),
+            inputs=[lyric_song, lyric_vocal, lyric_inst, lyric_lang],
+            outputs=[lyric_original, lyric_text, status],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        asr_lock = asr_install_btn.click(
+            lock_asr_install_button,
+            outputs=[asr_install_btn, status],
+        )
+        asr_lock.then(
+            install_asr_job,
+            outputs=[status, asr_install_log, asr_install_status, asr_install_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
 
         cancel_btn.click(
             _cancel_jobs,
@@ -1810,6 +1911,7 @@ def get_gui():
                 join_event,
                 separate_event,
                 lyric_event,
+                lyric_transcribe_event,
                 tts_event,
             ],
         )

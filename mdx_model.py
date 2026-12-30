@@ -303,6 +303,12 @@ class MDX:
         pw = []
         with torch.no_grad():
             for index, mix_wave in enumerate(windows, start=1):
+                try:
+                    from occupancy import raise_if_cancelled
+
+                    raise_if_cancelled()
+                except ImportError:
+                    pass
                 spec = self.model.stft(mix_wave)
                 processed_spec = torch.tensor(self.process(spec))
                 processed_wav = self.model.istft(

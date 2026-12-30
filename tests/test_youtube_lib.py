@@ -36,6 +36,17 @@ class YoutubeIdTests(unittest.TestCase):
         self.assertIsNone(extract_youtube_id(""))
         self.assertIsNone(extract_youtube_id(None))
 
+    def test_dns_failure_is_spanish(self):
+        from youtube_lib import raise_youtube_failure
+
+        with self.assertRaises(ValueError) as ctx:
+            raise_youtube_failure(
+                OSError("Failed to resolve 'www.youtube.com'"),
+                "No pude leer canal, título e id de YouTube.",
+            )
+        self.assertIn("conexión", str(ctx.exception).lower())
+        self.assertNotIn("youtube.com", str(ctx.exception))
+
 
 class ParseSecondsTests(unittest.TestCase):
     def test_mm_ss_and_number(self):
