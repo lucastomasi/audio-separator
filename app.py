@@ -298,6 +298,10 @@ def get_gui():
             with gr.Tab("1 Canción", id="cancion"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Canción", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        "Cargá el audio o el demo para empezar.",
+                        elem_classes=["hint", "panel-subtitle"],
+                    )
                     with gr.Tabs(elem_id="song-source-tabs"):
                         with gr.Tab("Archivo"):
                             gr.Markdown(
@@ -405,9 +409,8 @@ def get_gui():
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Separar", elem_classes=["panel-title"])
                     gr.Markdown(
-                        "Por defecto saca voz e instrumental. "
-                        "En Intel tarda minutos; no cierres la ventana.",
-                        elem_classes=["hint"],
+                        "Saca voz e instrumental. En Intel tarda minutos.",
+                        elem_classes=["hint", "panel-subtitle"],
                     )
                     free_limits_hint = gr.Markdown(
                         "",
@@ -574,7 +577,7 @@ def get_gui():
                     )
                     gr.Markdown(
                         "La voz separada entra sola. El modelo solo cambia el timbre.",
-                        elem_classes=["hint"],
+                        elem_classes=["hint", "panel-subtitle"],
                     )
                     with gr.Row(
                         elem_classes=["desk-split"], equal_height=False
@@ -660,6 +663,10 @@ def get_gui():
             with gr.Tab("4 Unir", id="unir"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Unir", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        "Juntá la voz con el instrumental y abrí la carpeta.",
+                        elem_classes=["hint", "panel-subtitle"],
+                    )
                     with gr.Row(
                         elem_classes=["desk-split"], equal_height=False
                     ):
@@ -796,10 +803,8 @@ def get_gui():
                         elem_classes=["upsell-card"],
                     )
                     gr.Markdown(
-                        "Nueva letra sobre la base original. "
-                        "Cloná la voz separada o usá un modelo RVC. "
-                        "Si faltan pesos TTS, instalalos en Ajustes.",
-                        elem_classes=["hint"],
+                        "Nueva letra sobre la base original, con la voz clonada o un modelo RVC.",
+                        elem_classes=["hint", "panel-subtitle"],
                     )
                     lyric_tts_status = gr.Markdown(
                         tts_status_text(),
@@ -924,10 +929,8 @@ def get_gui():
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Acordes", elem_classes=["panel-title"])
                     gr.Markdown(
-                        "Usa la canción de Canción. "
-                        "Estimación local (no es la tablatura de la grabación). "
-                        "Formas abiertas típicas de guitarra y patrón root-5 de bajo.",
-                        elem_classes=["hint"],
+                        "Estimación local: no es la tablatura de la grabación.",
+                        elem_classes=["hint", "panel-subtitle"],
                     )
                     with gr.Row(elem_classes=["action-row"]):
                         chords_btn = gr.Button(
@@ -958,10 +961,12 @@ def get_gui():
                         elem_classes=["upsell-card"],
                     )
                     gr.Markdown(
-                        "El entrenamiento es en este Mac. "
+                        "El entrenamiento es en este Mac. 10 epochs de prueba.",
+                        elem_classes=["hint", "panel-subtitle"],
+                    )
+                    gr.Markdown(
                         "Separá solo la voz, sin quitar reverb. "
-                        "10 epochs de prueba. "
-                        "Cerrar la ventana no corta el entrenamiento; Separar y Convertir sí. "
+                        "Cerrar la ventana no corta el entrenamiento. "
                         "No lo compartas si la voz no es tuya.",
                         elem_classes=["hint"],
                     )
