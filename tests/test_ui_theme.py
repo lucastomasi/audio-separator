@@ -85,24 +85,70 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertGreaterEqual(contrast_ratio(secondary, bg), 4.5)
         self.assertGreaterEqual(contrast_ratio(warn, surface), 4.5)
         self.assertGreaterEqual(contrast_ratio(disabled_text, disabled_bg), 4.5)
-        self.assertGreaterEqual(contrast_ratio("#FFFFFF", _css_var(self.css, "--as-accent")), 4.5)
+        self.assertGreaterEqual(
+            contrast_ratio(
+                _css_var(self.css, "--as-accent-text"),
+                _css_var(self.css, "--as-accent"),
+            ),
+            4.5,
+        )
+        self.assertGreaterEqual(
+            contrast_ratio(_css_var(self.css, "--as-text"), _css_var(self.css, "--as-btn-secondary")),
+            4.5,
+        )
 
     def test_dark_tokens_meet_aa(self):
-        dark = self.css.split(".dark {", 1)[1].split("}", 1)[0]
+        dark = self.css.split("html.dark,", 1)[1].split("}", 1)[0]
         surface = _css_var(dark, "--as-surface")
+        bg = _css_var(dark, "--as-bg")
         text = _css_var(dark, "--as-text")
         secondary = _css_var(dark, "--as-text-secondary")
         warn = _css_var(dark, "--as-warn")
         disabled_bg = _css_var(dark, "--as-disabled-bg")
         disabled_text = _css_var(dark, "--as-disabled-text")
+        gold_bg = _css_var(dark, "--as-gold-bg")
+        gold_ink = _css_var(dark, "--as-gold-ink")
         self.assertGreaterEqual(contrast_ratio(text, surface), 4.5)
         self.assertGreaterEqual(contrast_ratio(secondary, surface), 4.5)
+        self.assertGreaterEqual(contrast_ratio(secondary, bg), 4.5)
         self.assertGreaterEqual(contrast_ratio(warn, surface), 4.5)
         self.assertGreaterEqual(contrast_ratio(disabled_text, disabled_bg), 4.5)
+        self.assertGreaterEqual(contrast_ratio(gold_ink, gold_bg), 4.5)
         self.assertIn("prefers-color-scheme: dark", self.css)
         self.assertIn(".premium-badge", self.css)
         self.assertIn(".welcome-card", self.css)
         self.assertIn(".upsell-card", self.css)
+        self.assertNotIn(".dark .premium-badge p,\n.dark .premium-badge strong", self.css)
+
+    def test_premium_badge_and_welcome_are_readable(self):
+        gold_bg = _css_var(self.css, "--as-gold-bg")
+        gold_ink = _css_var(self.css, "--as-gold-ink")
+        self.assertGreaterEqual(contrast_ratio(gold_ink, gold_bg), 4.5)
+        self.assertIn("--as-gold-bg", self.css)
+        self.assertIn("--as-gold-ink", self.css)
+        self.assertIn(".welcome-copy", self.css)
+        self.assertIn("overflow: visible !important;", self.css)
+        self.assertIn("#welcome-btn", self.css)
+        self.assertIn("brand-lockup", self.app)
+        self.assertIn("/pwa/icon-192.png", self.app)
+        self.assertTrue((ROOT / "ui.js").is_file())
+        js = (ROOT / "ui.js").read_text(encoding="utf-8")
+        self.assertIn("unlockWelcome", js)
+        self.assertIn("unlockTitles", js)
+        self.assertIn("quietGradioChips", js)
+        self.assertIn("decorateSidebar", js)
+        self.assertIn("placeLicense", js)
+        self.assertIn("as-file-empty", js)
+        self.assertIn("feather-file", js)
+        self.assertIn("feather-music", js)
+        self.assertIn("prefers-color-scheme: dark", js)
+        self.assertIn(".step label span", self.css)
+        self.assertIn(".as-nav-icon", self.css)
+        self.assertIn(".as-nav-label", self.css)
+        self.assertIn("as-file-empty", self.css)
+        self.assertIn("viewBox='0 0 240 64'", self.css)
+        self.assertIn("Los acordes y la tablatura aparecen acá", self.app)
+        self.assertIn("panel-subtitle", self.app)
 
     def test_primary_actions_share_one_rule(self):
         for token in (
@@ -150,7 +196,14 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertIn(".desk-pane", self.css)
         self.assertIn("@media (min-width: 980px)", self.css)
         self.assertIn("min-height: 240px !important;", self.css)
-        self.assertIn("min-height: 320px !important;", self.css)
+        self.assertIn("max-height: 320px !important;", self.css)
+        self.assertIn("grid-template-columns: var(--as-nav)", self.css)
+        self.assertIn("justify-content: flex-start !important;", self.css)
+        self.assertIn("align-self: start !important;", self.css)
+        self.assertIn("max-height: 40px !important;", self.css)
+        self.assertIn("button.secondary", self.css)
+        self.assertIn("--as-btn-secondary", self.css)
+        self.assertIn("#chords-out textarea", self.css)
 
     def test_desktop_window_is_panoramic_and_resizable(self):
         import desktop
@@ -190,13 +243,24 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertNotEqual(self.manifest["theme_color"].lower(), "#0f172a")
 
     def test_theme_and_splash_use_same_palette(self):
-        self.assertIn('button_primary_background_fill="#0071E3"', self.app)
-        self.assertIn('background_fill_primary="#F2F2F7"', self.app)
-        self.assertIn("#F2F2F7", self.desktop)
-        self.assertIn("#0071E3", self.desktop)
-        self.assertEqual(_css_var(self.css, "--as-accent").upper(), "#0071E3")
+        self.assertIn('button_primary_background_fill="#1C1915"', self.app)
+        self.assertIn('background_fill_primary="#F4F2EC"', self.app)
+        self.assertIn('primary_hue="stone"', self.app)
+        self.assertNotIn('primary_hue="amber"', self.app)
+        self.assertIn("#F4F2EC", self.desktop)
+        self.assertIn("#070708", self.desktop)
+        self.assertEqual(_css_var(self.css, "--as-bg").upper(), "#F4F2EC")
+        self.assertEqual(_css_var(self.css, "--as-accent").upper(), "#1C1915")
+        self.assertGreaterEqual(
+            contrast_ratio(
+                _css_var(self.css, "--as-accent-text"),
+                _css_var(self.css, "--as-accent"),
+            ),
+            4.5,
+        )
         self.assertNotIn("#86868B", self.desktop)
         self.assertNotIn("#86868B", self.css)
+        self.assertNotIn("#0071E3", self.css)
 
     def test_tabs_share_action_row_and_search_classes(self):
         self.assertGreaterEqual(self.app.count('elem_classes=["action-row"]'), 6)

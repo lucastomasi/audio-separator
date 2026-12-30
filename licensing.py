@@ -636,11 +636,12 @@ def welcome_markdown() -> str:
         )
     return (
         "### Bienvenido a Audio Separator\n\n"
-        "Separá voz e instrumental en esta Mac, sin subir el audio a ningún lado."
+        "Un estudio local para separar, convertir y unir. "
+        "El audio no sale de esta Mac."
         f"{trial}\n\n"
-        "1. Cargá una canción  \n"
-        "2. Separá  \n"
-        "3. Si tenés Premium: convertí la voz o cambiá la letra  \n"
+        "1. Cargá una canción\n"
+        "2. Separá\n"
+        "3. Si tenés Premium: convertí la voz o cambiá la letra\n"
         "4. Uní y abrí la carpeta en Descargas"
     )
 

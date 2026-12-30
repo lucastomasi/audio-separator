@@ -114,7 +114,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_splash_follows_system_dark(self):
         self.assertIn("prefers-color-scheme: dark", desktop.SPLASH)
-        self.assertIn("#1C1C1E", desktop.SPLASH)
+        self.assertIn("#070708", desktop.SPLASH)
 
     def test_ready_rejects_unauthorized_listener(self):
         from email.message import Message
