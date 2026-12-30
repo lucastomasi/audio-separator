@@ -287,7 +287,57 @@ def _is_last_vocal(path):
     return True
 
 
-def prepare_for_train(files, progress=None):
+def _maybe_dereverb(path, enabled):
+    if not enabled:
+        return path
+    try:
+        from uvr_runtime import process_uvr_task
+
+        result = process_uvr_task(
+            orig_song_path=path,
+            main_vocals=False,
+            dereverb=True,
+            song_id="train_dereverb",
+            only_voiceless=False,
+        )
+        vocal = None
+        if isinstance(result, (list, tuple)):
+            if len(result) >= 5 and result[4]:
+                vocal = result[4]
+            elif result and result[0]:
+                vocal = result[0]
+        if vocal and os.path.isfile(vocal) and os.path.getsize(vocal) > 0:
+            return _keep_one(vocal)
+    except Exception:
+        return path
+    return path
+
+
+def _enhance_vocal(path):
+    """Loudness-normalise and drop unusable clips. Skip if the file is not audio."""
+    from train_quality import clip_stats, is_usable_clip, normalize_loudness_file
+
+    stats = clip_stats(path)
+    if stats is None:
+        return path
+    dest = os.path.join(_prep_dir(), f"{uuid.uuid4().hex}.wav")
+    try:
+        normalize_loudness_file(path, dest)
+    except Exception:
+        return path
+    polished = clip_stats(dest) or stats
+    if not is_usable_clip(polished) and is_usable_clip(stats):
+        return path
+    if not is_usable_clip(polished) and stats.get("duration", 0) >= 0.4:
+        return dest
+    if not is_usable_clip(polished):
+        raise ValueError(
+            "El audio es demasiado corto, mudo o saturado para entrenar."
+        )
+    return dest
+
+
+def prepare_for_train(files, progress=None, dereverb=False):
     paths = _paths(files)
     if not paths:
         raise ValueError("Subí al menos un audio de la voz a entrenar.")
@@ -301,9 +351,22 @@ def prepare_for_train(files, progress=None):
             if os.path.abspath(work) != os.path.abspath(path):
                 kept = _keep_one(work)
                 _drop_trim_temp(work)
-                ready.append(kept)
+                vocal = kept
             else:
-                ready.append(work)
-            continue
-        ready.append(separate_voice_only(work, progress=progress))
+                vocal = work
+        else:
+            vocal = separate_voice_only(work, progress=progress)
+        vocal = _maybe_dereverb(vocal, dereverb)
+        ready.append(_enhance_vocal(vocal))
+    try:
+        from train_quality import dataset_report, format_report
+
+        report = dataset_report(ready)
+        if progress is not None:
+            try:
+                progress(0.08, desc=format_report(report))
+            except Exception:
+                pass
+    except Exception:
+        pass
     return ready

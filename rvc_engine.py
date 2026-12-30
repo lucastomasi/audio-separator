@@ -166,6 +166,11 @@ def convert_voice(
     copy_downloads=True,
     guide_f0_audio=None,
     melody_strength=0.0,
+    post_process=True,
+    formant_shift=0.0,
+    keep_unvoiced=True,
+    auto_pitch=False,
+    preview_only=False,
 ):
     """Convert with a library .pth (+ optional .index) via isolated engine."""
     if isinstance(audio_path, dict):
@@ -189,16 +194,47 @@ def convert_voice(
     ):
         nested = True
     else:
+        occupancy.clear_cancel()
         occupancy.acquire(occupancy.HOLD_CONVERT)
+    work_audio = str(audio_path)
+    preview_tmp = None
     try:
+        occupancy.raise_if_cancelled()
         require_support_models()
         sync_support_into_applio()
         _scan_model(str(model_path))
+        if preview_only:
+            from vc_quality import extract_preview_clip
+            import tempfile
+
+            handle = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            handle.close()
+            preview_tmp = handle.name
+            work_audio = extract_preview_clip(str(audio_path), preview_tmp)
+        pitch_value = int(pitch or 0)
+        proposed = False
+        threshold = 155.0
+        if auto_pitch:
+            try:
+                from library import inspect_voice_model
+                from vc_pitch import median_voiced_f0, model_target_hz, suggest_pitch_shift
+                import audio_io
+
+                wave, sr = audio_io.load(work_audio, mono=True, sr=16000)
+                source_hz = median_voiced_f0(wave, sr)
+                target_hz = model_target_hz(inspect_voice_model(str(model_path)))
+                suggested = suggest_pitch_shift(source_hz, target_hz)
+                if pitch_value == 0:
+                    pitch_value = suggested
+                proposed = True
+                threshold = float(target_hz or 155.0)
+            except Exception:
+                proposed = False
         produced = run_vc_infer(
-            str(audio_path),
+            work_audio,
             str(model_path),
             index_path,
-            pitch=pitch,
+            pitch=pitch_value,
             index_rate=index_rate,
             f0_method=f0_method,
             protect=protect,
@@ -206,8 +242,31 @@ def convert_voice(
             rms_mix_rate=rms_mix_rate,
             guide_f0_audio=guide_f0_audio,
             melody_strength=melody_strength,
+            proposed_pitch=proposed,
+            proposed_pitch_threshold=threshold,
         )
+        occupancy.raise_if_cancelled()
+        if post_process or abs(float(formant_shift or 0.0)) >= 0.05 or keep_unvoiced:
+            try:
+                from vc_quality import post_process_vocal
+
+                polished = produced + ".polish.wav"
+                produced = post_process_vocal(
+                    produced,
+                    work_audio,
+                    polished,
+                    enable=bool(post_process),
+                    formant_semitones=float(formant_shift or 0.0),
+                    keep_unvoiced=bool(keep_unvoiced),
+                )
+            except Exception:
+                pass
     finally:
+        if preview_tmp:
+            try:
+                os.remove(preview_tmp)
+            except OSError:
+                pass
         if not nested:
             occupancy.release(occupancy.HOLD_CONVERT)
     if not copy_downloads:

@@ -816,7 +816,10 @@ def load_voice_into_library(model_file, index_file, current=None):
     model_path = None
     index_note = None
     model = _gradio_path(model_file)
-    if model:
+    if model and str(model).lower().endswith(".zip"):
+        model_path = library.import_voice_archive(model)
+        model = model_path
+    elif model:
         stem = os.path.splitext(os.path.basename(model))[0]
         model_path = library.place_voice_file(model, stem)
     index = _gradio_path(index_file)
@@ -851,6 +854,7 @@ def train_rvc_job(
     hire_gpu=False,
     runpod_key=None,
     progress=gr.Progress(),
+    preset=None,
 ):
     unlock = unlock_train_button()
     blocked = _premium_block("train")
@@ -879,7 +883,7 @@ def train_rvc_job(
 
             save_secrets({"RUNPOD_API_KEY": runpod_key})
         pth, index = train_voice(
-            exp_name, files, epochs=epochs, progress=progress
+            exp_name, files, epochs=epochs, progress=progress, preset=preset
         )
         import library
 
@@ -919,6 +923,13 @@ def rvc_job(
     index_rate=0.75,
     protect=0.33,
     rms_mix_rate=0.25,
+    f0_method="hybrid",
+    auto_pitch=False,
+    formant_shift=0.0,
+    post_process=True,
+    preset=None,
+    preview_only=False,
+    filter_radius=0,
     progress=gr.Progress(),
 ):
     import library
@@ -987,9 +998,14 @@ def rvc_job(
             index_path=index_path,
             pitch=int(pitch or 0),
             index_rate=index_rate,
-            f0_method="rmvpe",
+            f0_method=f0_method or "hybrid",
             protect=protect,
             rms_mix_rate=rms_mix_rate,
+            filter_radius=int(filter_radius or 0),
+            auto_pitch=bool(auto_pitch),
+            formant_shift=float(formant_shift or 0.0),
+            post_process=bool(post_process),
+            preview_only=bool(preview_only),
         )
         try:
             progress(1.0, desc="Listo")
@@ -1728,6 +1744,189 @@ def refresh_license_chrome():
         licensing.status_markdown(),
         licensing.about_markdown(),
         "" if premium else licensing.limits_markdown(),
+    )
+
+
+def rename_voice_job(model_path, new_name):
+    import library
+
+    try:
+        placed = library.rename_voice(model_path, new_name)
+    except ValueError as error:
+        return refresh_library_ui(), _err("rename_voice_job", error, "No pude renombrar la voz.")
+    choices = library.dropdown_choices(library.list_rvc_voices())
+    return gr.update(choices=choices, value=placed), _ok(f"Voz renombrada: {os.path.basename(placed)}")
+
+
+def delete_voice_job(model_path):
+    import library
+
+    try:
+        library.delete_voice(model_path)
+    except ValueError as error:
+        return refresh_library_ui(), _err("delete_voice_job", error, "No pude borrar la voz.")
+    return refresh_library_ui(), _ok("Voz borrada de la biblioteca.")
+
+
+def import_voice_url_job(url, current=None):
+    import library
+
+    try:
+        placed = library.import_voice_url(url)
+    except Exception as error:
+        return (
+            gr.update(),
+            _err("import_voice_url_job", error, "No pude importar esa URL."),
+        )
+    choices = library.dropdown_choices(library.list_rvc_voices())
+    value = placed if str(placed).endswith(".pth") else current
+    return gr.update(choices=choices, value=value), _ok(f"Importado: {os.path.basename(str(placed))}")
+
+
+def apply_convert_preset_job(preset, model_path):
+    from voice_presets import load_model_preset, merge_preset, preset_values
+
+    chosen = merge_preset(preset_values(preset), load_model_preset(model_path) if model_path else None)
+    return (
+        chosen.get("index_rate", 0.75),
+        chosen.get("protect", 0.33),
+        chosen.get("rms_mix_rate", 0.25),
+        chosen.get("f0_method", "hybrid"),
+        bool(chosen.get("post_process", True)),
+    )
+
+
+def save_convert_preset_job(model_path, index_rate, protect, rms_mix_rate, f0_method, post_process):
+    from voice_presets import save_model_preset
+
+    try:
+        save_model_preset(
+            model_path,
+            {
+                "index_rate": float(index_rate),
+                "protect": float(protect),
+                "rms_mix_rate": float(rms_mix_rate),
+                "f0_method": f0_method or "hybrid",
+                "post_process": bool(post_process),
+            },
+        )
+    except ValueError as error:
+        return _err("save_convert_preset_job", error, "No pude guardar el preset.")
+    return _ok("Preset guardado para este modelo.")
+
+
+def suggest_pitch_job(audio_path, model_path):
+    audio_path = _gradio_path(audio_path)
+    if not audio_path or not os.path.isfile(str(audio_path)):
+        return 0, _err("suggest_pitch_job", ValueError("Falta el audio."), "Falta el audio a convertir.")
+    try:
+        import audio_io
+        import library
+        from vc_pitch import median_voiced_f0, model_target_hz, suggest_pitch_shift
+
+        wave, sr = audio_io.load(audio_path, mono=True, sr=16000)
+        source_hz = median_voiced_f0(wave, sr)
+        target_hz = model_target_hz(library.inspect_voice_model(model_path) if model_path else {})
+        shift = suggest_pitch_shift(source_hz, target_hz)
+        note = (
+            f"Tono sugerido: {shift:+d} st "
+            f"(fuente {source_hz:.0f} Hz → modelo ~{target_hz:.0f} Hz)."
+        )
+        return shift, _ok(note)
+    except Exception as error:
+        return 0, _err("suggest_pitch_job", error, "No pude estimar el tono.")
+
+
+def preview_rvc_job(
+    audio_path,
+    library_model,
+    train_files=None,
+    allow_same=False,
+    pitch=0,
+    index_rate=0.75,
+    protect=0.33,
+    rms_mix_rate=0.25,
+    f0_method="hybrid",
+    auto_pitch=False,
+    formant_shift=0.0,
+    post_process=True,
+    preset=None,
+    progress=gr.Progress(),
+):
+    converted, remix, status, unlock = rvc_job(
+        audio_path,
+        library_model,
+        train_files,
+        allow_same,
+        pitch,
+        index_rate,
+        protect,
+        rms_mix_rate,
+        f0_method,
+        auto_pitch,
+        formant_shift,
+        post_process,
+        preset,
+        True,
+        0,
+        progress,
+    )
+    source_preview = _keep()
+    try:
+        from vc_quality import extract_preview_clip
+        from app_env import data_dir
+
+        path = _gradio_path(audio_path)
+        if path and os.path.isfile(path):
+            dest = os.path.join(data_dir(), "rvc_output", "preview_src.wav")
+            source_preview = extract_preview_clip(path, dest)
+    except Exception:
+        source_preview = _keep()
+    return source_preview, converted, status, unlock
+
+
+def analyze_train_dataset_job(dataset_files):
+    from train_quality import dataset_report, format_report
+    from train_prep import _paths
+
+    files = dataset_files or []
+    if isinstance(files, (str, os.PathLike)):
+        files = [files]
+    paths = _paths(files)
+    if not paths:
+        return _ok("Subí audios para ver minutos útiles.")
+    return _ok(format_report(dataset_report(paths)))
+
+
+def apply_train_preset_job(preset):
+    from train_quality import train_preset
+
+    chosen = train_preset(preset)
+    return int(chosen.get("epochs") or 30)
+
+
+def test_trained_voice_job(model_path, sample_audio=None, progress=gr.Progress()):
+    """One-click convert of a short clip with the selected library voice."""
+    audio = _gradio_path(sample_audio)
+    if not audio or not os.path.isfile(str(audio)):
+        try:
+            import library
+
+            meta = library.get_session_meta()
+            audio = meta.get("last_vocal_path") or meta.get("last_audio_path")
+        except Exception:
+            audio = None
+    if not audio or not os.path.isfile(str(audio)):
+        return _keep(), _keep(), status_update(
+            KIND_ERROR, "No hay un audio de prueba. Convertí o separá una voz primero."
+        ), unlock_convert_button()
+    return rvc_job(
+        audio,
+        model_path,
+        pitch=0,
+        preview_only=True,
+        preset="fiel",
+        progress=progress,
     )
 
 

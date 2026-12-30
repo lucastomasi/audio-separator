@@ -47,6 +47,20 @@ HF_FILE_CANDIDATES = {
     ),
 }
 
+# Optional 48 kHz bases for the Máxima preset. Missing files do not block install.
+HF_OPTIONAL_CANDIDATES = {
+    "f0G48k.pth": (
+        "pretrained_v2/f0G48k.pth",
+        "pretrained/f0G48k.pth",
+        "assets/pretrained_v2/f0G48k.pth",
+    ),
+    "f0D48k.pth": (
+        "pretrained_v2/f0D48k.pth",
+        "pretrained/f0D48k.pth",
+        "assets/pretrained_v2/f0D48k.pth",
+    ),
+}
+
 HF_HUBERT_DIR = {
     "hubert_base/config.json": "config.json",
     "hubert_base/preprocessor_config.json": "preprocessor_config.json",
@@ -367,6 +381,24 @@ def install_rvc_assets(log=None) -> list[str]:
             got = fut.result()
             if got:
                 written.append(got)
+
+    for local_name, candidates in HF_OPTIONAL_CANDIDATES.items():
+        dest = root / local_name
+        if dest.is_file() and dest.stat().st_size > 0:
+            _log(f"OK {local_name}")
+            continue
+        fetched = False
+        for repo_file in candidates:
+            try:
+                _log(f"Descargando {local_name} ← {repo_file}…")
+                _download(repo_file, dest, cache)
+                fetched = True
+                written.append(local_name)
+                break
+            except Exception as exc:
+                _log(f"  opcional {local_name} no en {repo_file}: {exc}")
+        if not fetched:
+            _log(f"Sigo sin {local_name}: Máxima usará 40 kHz.")
 
     hubert_dir = root / "hubert_base"
     hubert_dir.mkdir(parents=True, exist_ok=True)

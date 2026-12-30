@@ -142,7 +142,16 @@ def assemble_vocal(
         a = max(0, int(round(start * SR)))
         b = min(total, a + wave.shape[0])
         if b > a:
-            canvas[a:b] += wave[: b - a]
+            piece = wave[: b - a]
+            fade = min(int(0.02 * SR), piece.shape[0] // 4, max(0, b - a))
+            if fade > 1:
+                ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+                existing = canvas[a : a + fade]
+                if float(np.max(np.abs(existing))) > 1e-5:
+                    piece = piece.copy()
+                    piece[:fade] = existing * (1.0 - ramp) + piece[:fade] * ramp
+                    canvas[a : a + fade] = 0
+            canvas[a:b] += piece
     peak = float(np.max(np.abs(canvas))) if canvas.size else 0.0
     if peak > 1:
         canvas = canvas / peak * 0.99
@@ -202,8 +211,16 @@ def _ref_clip(vocal_path: str, dest: str, seconds: float = 10.0) -> str:
     take = min(wave.shape[0], int(seconds * S3_SR))
     start = 0
     if wave.shape[0] > take:
-        energy = np.convolve(np.abs(wave), np.ones(take) / take, mode="valid")
-        start = int(np.argmax(energy))
+        hop = max(1, take // 4)
+        best = -1.0
+        for offset in range(0, wave.shape[0] - take + 1, hop):
+            window = wave[offset : offset + take]
+            energy = float(np.mean(np.abs(window)))
+            silent = float(np.mean(np.abs(window) < 0.01))
+            score = energy * (1.0 - silent)
+            if score > best:
+                best = score
+                start = offset
     clip = wave[start : start + take]
     if clip.size < int(0.4 * S3_SR):
         clip = wave[:take] if wave.size else np.zeros(int(S3_SR), dtype=np.float32)
@@ -306,6 +323,12 @@ def swap_lyrics(
             clips.append((fitted, start, end, True))
             continue
         raw = os.path.join(work, f"line_{index:03d}_raw.wav")
+        try:
+            from occupancy import raise_if_cancelled
+
+            raise_if_cancelled()
+        except ImportError:
+            pass
         tts_clone.synthesize_line(
             line,
             mode="piper" if use_rvc else "chatterbox",

@@ -309,6 +309,10 @@ def list_rvc_voices():
     found = [by_name[name] for name in sorted(by_name)]
     for item in found:
         item["index"] = find_index_for_model(item["path"])
+        meta = inspect_voice_model(item["path"])
+        item["sr"] = meta.get("sr")
+        item["version"] = meta.get("version")
+        item["f0"] = meta.get("f0")
     return found
 
 
@@ -366,14 +370,177 @@ def recent_media(limit=12):
     return [(label, path) for path, (_mtime, label) in ranked[:limit]]
 
 
+def inspect_voice_model(path):
+    """Sample rate / version from an RVC .pth without executing pickle code."""
+    info = {"path": path, "sr": None, "version": None, "f0": None, "epoch": None}
+    if not path or not os.path.isfile(path):
+        return info
+    try:
+        import torch
+
+        try:
+            ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        except TypeError:
+            ckpt = torch.load(path, map_location="cpu")
+        except Exception:
+            return info
+        if isinstance(ckpt, dict):
+            info["sr"] = ckpt.get("sr") or ckpt.get("sample_rate")
+            info["version"] = ckpt.get("version")
+            info["f0"] = ckpt.get("f0")
+            info["epoch"] = ckpt.get("epoch")
+            config = ckpt.get("config")
+            if info["sr"] is None and isinstance(config, (list, tuple)) and config:
+                info["sr"] = config[-1]
+    except Exception:
+        return info
+    return info
+
+
+def format_voice_label(item):
+    label = item.get("name") or os.path.splitext(os.path.basename(item.get("path") or ""))[0]
+    bits = []
+    if item.get("index"):
+        bits.append("+index")
+    sr = item.get("sr")
+    version = item.get("version")
+    if sr:
+        try:
+            bits.append(f"{int(sr) // 1000}k")
+        except (TypeError, ValueError):
+            bits.append(str(sr))
+    if version:
+        bits.append(str(version))
+    if bits:
+        return f"{label} ({', '.join(bits)})"
+    return label
+
+
 def dropdown_choices(items):
     labeled = []
     for item in items:
-        label = item["name"]
-        if item.get("index"):
-            label = f"{label} (+index)"
-        labeled.append((label, item["path"]))
+        labeled.append((format_voice_label(item), item["path"]))
     return labeled
+
+
+def _safe_stem(name):
+    raw = str(name or "").replace("\\", "/").strip()
+    if not raw or raw in (".", "..") or "/" in raw or ".." in raw:
+        raise ValueError("Nombre de archivo inválido.")
+    cleaned = "".join(c if c.isalnum() or c in "-_" else "_" for c in raw)
+    if not cleaned:
+        raise ValueError("Nombre de archivo inválido.")
+    return cleaned
+
+
+def rename_voice(model_path, new_name):
+    if not is_installed_voice(model_path):
+        raise ValueError("Esa voz no está en la biblioteca.")
+    dest_stem = _safe_stem(new_name)
+    src_dir = os.path.dirname(os.path.abspath(model_path))
+    dest_dir = os.path.join(ROOT, dest_stem)
+    if os.path.abspath(src_dir) == os.path.abspath(dest_dir):
+        return model_path
+    if os.path.exists(dest_dir):
+        raise ValueError(f"Ya existe una voz llamada {dest_stem}.")
+    os.rename(src_dir, dest_dir)
+    old_stem = os.path.splitext(os.path.basename(model_path))[0]
+    for suffix in (".pth", ".index", ".preset.json"):
+        src = os.path.join(dest_dir, old_stem + suffix)
+        dest = os.path.join(dest_dir, dest_stem + suffix)
+        if os.path.isfile(src) and src != dest:
+            os.rename(src, dest)
+    return os.path.join(dest_dir, dest_stem + ".pth")
+
+
+def delete_voice(model_path):
+    if not is_installed_voice(model_path):
+        raise ValueError("Esa voz no está en la biblioteca.")
+    folder = os.path.dirname(os.path.abspath(model_path))
+    root = os.path.abspath(ROOT)
+    if os.path.commonpath([root, folder]) != root:
+        raise ValueError("Nombre de archivo inválido.")
+    if os.path.basename(folder) == "models":
+        os.remove(model_path)
+        index = find_index_for_model(model_path)
+        if index and os.path.isfile(index):
+            os.remove(index)
+        return True
+    shutil.rmtree(folder, ignore_errors=True)
+    return True
+
+
+def import_voice_archive(archive_path, stem=None):
+    """Import .pth/.index from a zip. Rejects path escape."""
+    import zipfile
+
+    if not archive_path or not os.path.isfile(archive_path):
+        raise ValueError("Falta el zip del modelo.")
+    tmp = os.path.join(ROOT, ".import_" + uuid.uuid4().hex[:8])
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            for info in zf.infolist():
+                name = info.filename.replace("\\", "/")
+                if name.endswith("/") or name.startswith("__"):
+                    continue
+                base = os.path.basename(name)
+                if ".." in name or name.startswith("/"):
+                    raise ValueError("El zip tiene rutas inválidas.")
+                if not base.lower().endswith((".pth", ".pt", ".index")):
+                    continue
+                target = os.path.join(tmp, base)
+                with zf.open(info) as src, open(target, "wb") as dest:
+                    shutil.copyfileobj(src, dest)
+        pths = [
+            os.path.join(tmp, name)
+            for name in os.listdir(tmp)
+            if name.lower().endswith((".pth", ".pt"))
+        ]
+        if not pths:
+            raise ValueError("El zip no trae un .pth de voz.")
+        pth = pths[0]
+        voice_stem = _safe_stem(stem or os.path.splitext(os.path.basename(pth))[0])
+        placed = place_voice_file(pth, voice_stem)
+        indexes = [
+            os.path.join(tmp, name)
+            for name in os.listdir(tmp)
+            if name.lower().endswith(".index")
+        ]
+        if indexes:
+            place_beside(placed, indexes[0], ".index")
+        return placed
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def import_voice_url(url, stem=None):
+    """Download a user-provided .pth/.index/.zip. Not used mid Convertir."""
+    import urllib.request
+    from urllib.parse import urlparse
+
+    raw = (url or "").strip()
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("La URL tiene que ser http o https.")
+    suffix = os.path.splitext(parsed.path)[1].lower() or ".pth"
+    if suffix not in {".pth", ".pt", ".index", ".zip"}:
+        raise ValueError("La URL tiene que apuntar a .pth, .index o .zip.")
+    dest_dir = os.path.join(ROOT, ".downloads")
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, "voice" + suffix)
+    request = urllib.request.Request(raw, headers={"User-Agent": "AudioSeparator"})
+    with urllib.request.urlopen(request, timeout=120) as response, open(dest, "wb") as handle:
+        shutil.copyfileobj(response, handle)
+    if os.path.getsize(dest) <= 0:
+        raise ValueError("La descarga vino vacía.")
+    if suffix == ".zip":
+        return import_voice_archive(dest, stem=stem)
+    if suffix == ".index":
+        name = _safe_stem(stem or os.path.splitext(os.path.basename(parsed.path))[0])
+        return place_named(dest, name, ".index")
+    name = _safe_stem(stem or os.path.splitext(os.path.basename(parsed.path))[0])
+    return place_voice_file(dest, name)
 
 
 def rvc_support_dir():

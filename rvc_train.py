@@ -17,9 +17,9 @@ RVC_ROOT = APP_ROOT / "third_party" / "vc"
 SR = "40k"
 SR_HZ = 40000
 VERSION = "v2"
-# Ten epochs is a deliberately small CPU-Mac default; checkpoints and infer weights
-# are emitted every five epochs to avoid a large stream of multi-file dumps.
-EPOCHS_DEFAULT = 10
+# CPU-Mac defaults. Presets: rápido 12 / calidad 30 / máxima 60.
+# Checkpoints and infer weights every five epochs.
+EPOCHS_DEFAULT = 30
 SAVE_EVERY_EPOCH = 5
 SAVE_EVERY_WEIGHTS = "1"
 # Applio layout (not official RVC-WebUI 0_gt_wavs / 3_feature768).
@@ -92,6 +92,8 @@ def require_train_assets():
     rmvpe = root / "rmvpe.pt"
     g = root / "f0G40k.pth"
     d = root / "f0D40k.pth"
+    g48 = root / "f0G48k.pth"
+    d48 = root / "f0D48k.pth"
     missing = []
     hubert = None
     if _is_transformers_hubert(hubert_dir):
@@ -108,7 +110,20 @@ def require_train_assets():
             "Faltan pesos para entrenar. Pulsá Completar instalación: "
             + ", ".join(missing)
         )
-    return {"hubert": hubert, "rmvpe": rmvpe, "g": g, "d": d}
+    has_48k = (
+        g48.is_file()
+        and g48.stat().st_size > 0
+        and d48.is_file()
+        and d48.stat().st_size > 0
+    )
+    return {
+        "hubert": hubert,
+        "rmvpe": rmvpe,
+        "g": g,
+        "d": d,
+        "g48": g48 if has_48k else None,
+        "d48": d48 if has_48k else None,
+    }
 
 
 def _features_ready(exp_dir: Path) -> bool:
@@ -575,7 +590,7 @@ def _src_path(value):
     return getattr(value, "name", None) or getattr(value, "path", None)
 
 
-def _prepare_dataset(dataset_files, exp_name):
+def _prepare_dataset(dataset_files, exp_name, sample_rate=None):
     dataset_dir = train_run.train_data_dir(exp_name)
     if dataset_dir.exists():
         shutil.rmtree(dataset_dir)
@@ -590,7 +605,9 @@ def _prepare_dataset(dataset_files, exp_name):
 
         if ext in VIDEO_FILE_EXTS:
             dest = dataset_dir / f"sample_{count:04d}.wav"
-            extract_audio_from_media(path, str(dest), sample_rate=SR_HZ, mono=True)
+            extract_audio_from_media(
+                path, str(dest), sample_rate=int(sample_rate or SR_HZ), mono=True
+            )
         else:
             shutil.copy2(path, dataset_dir / f"sample_{count:04d}{ext}")
         count += 1
@@ -612,7 +629,7 @@ def _stem_set(folder: Path, pattern: str):
     return names
 
 
-def _write_filelist_and_config(exp_dir: Path):
+def _write_filelist_and_config(exp_dir: Path, sample_rate: int | None = None):
     gt = exp_dir / "sliced_audios"
     feat = exp_dir / "extracted"
     f0 = exp_dir / "f0"
@@ -648,7 +665,8 @@ def _write_filelist_and_config(exp_dir: Path):
         lines.append(line)
     (exp_dir / "filelist.txt").write_text("\n".join(lines), encoding="utf-8")
 
-    template = RVC_ROOT / "rvc" / "configs" / f"{SR_HZ}.json"
+    sr_hz = int(sample_rate or SR_HZ)
+    template = RVC_ROOT / "rvc" / "configs" / f"{sr_hz}.json"
     if not template.is_file():
         raise RuntimeError(f"No está el config {template.relative_to(RVC_ROOT)}")
     config = json.loads(template.read_text(encoding="utf-8"))
@@ -700,6 +718,26 @@ def _find_small_weight(exp_name):
         if _is_infer_weight(p) and re.search(rf"{re.escape(exp_name)}_\d+e_\d+s\.pth$", p.name, re.I)
     ]
     if applio:
+        log_file = logs / "train.log" if logs.is_dir() else None
+        if log_file is None or not log_file.is_file():
+            try:
+                log_file = train_run.log_path(exp_name)
+            except Exception:
+                log_file = None
+        if log_file is not None and Path(log_file).is_file():
+            try:
+                from train_quality import parse_best_checkpoint, pick_weight_for_epoch
+
+                text = Path(log_file).read_text(encoding="utf-8", errors="replace")
+                best = parse_best_checkpoint(text)
+                if best:
+                    picked = pick_weight_for_epoch(
+                        [str(p) for p in applio], best["epoch"], best.get("step")
+                    )
+                    if picked:
+                        return Path(picked)
+            except Exception:
+                pass
         return max(applio, key=lambda p: p.stat().st_mtime)
     named = [p for p in unique if _is_infer_weight(p) and exp in p.name.lower()]
     pool = named or [p for p in unique if _is_infer_weight(p)]
@@ -955,7 +993,7 @@ def _clear_log_scratch(logs: Path) -> None:
                 pass
 
 
-def train_voice(exp_name, dataset_files, epochs=None, progress=None):
+def train_voice(exp_name, dataset_files, epochs=None, progress=None, sample_rate=None, preset=None):
     if os.environ.get("RVC_TRAIN_SUPERVISOR") == "1":
         return execute_train(
             exp_name, dataset_files, epochs=epochs, progress=progress
@@ -967,6 +1005,14 @@ def train_voice(exp_name, dataset_files, epochs=None, progress=None):
     )
     if not exp_name:
         raise ValueError("Poné un nombre para la voz.")
+    if preset:
+        from train_quality import train_preset
+
+        chosen = train_preset(preset)
+        if epochs is None:
+            epochs = chosen.get("epochs")
+        if sample_rate is None:
+            sample_rate = chosen.get("sample_rate")
     total = _epochs(epochs)
     running = train_running(exp_name)
     if running:
@@ -985,7 +1031,7 @@ def train_voice(exp_name, dataset_files, epochs=None, progress=None):
     if not files:
         occupancy.release(occupancy.HOLD_TRAIN)
         raise ValueError("Subí al menos un audio de la voz a entrenar.")
-    job = train_run.write_job(exp_name, files, total)
+    job = train_run.write_job(exp_name, files, total, sample_rate=sample_rate, preset=preset)
     published = train_run.published_path(exp_name)
     if published.is_file():
         published.unlink()
@@ -1021,7 +1067,7 @@ def _log_progress(log_path: Path, progress):
     return report
 
 
-def execute_train(exp_name, dataset_files, epochs=None, progress=None):
+def execute_train(exp_name, dataset_files, epochs=None, progress=None, sample_rate=None, preset=None):
     require_rvc_webui()
     assets = require_train_assets()
     exp_name = "".join(
@@ -1029,7 +1075,24 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
     )
     if not exp_name:
         raise ValueError("Poné un nombre para la voz.")
+    if preset:
+        from train_quality import train_preset
+
+        chosen = train_preset(preset)
+        if epochs is None:
+            epochs = chosen.get("epochs")
+        if sample_rate is None:
+            sample_rate = chosen.get("sample_rate")
     total = _epochs(epochs)
+    sr_hz = int(sample_rate or SR_HZ)
+    if sr_hz >= 48000 and assets.get("g48") and assets.get("d48"):
+        g_path = assets.get("g48")
+        d_path = assets.get("d48")
+        sr_hz = 48000
+    else:
+        g_path = assets.get("g")
+        d_path = assets.get("d")
+        sr_hz = 40000
 
     run_dir = train_run.runs_dir(exp_name)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -1052,9 +1115,11 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
         from train_prep import prepare_for_train
 
         dataset_files = prepare_for_train(
-            dataset_files, progress=_log_progress(log_path, progress)
+            dataset_files,
+            progress=_log_progress(log_path, progress),
+            dereverb=bool(preset in {"calidad", "maxima", "Calidad", "Máxima"}),
         )
-        dataset_dir = _prepare_dataset(dataset_files, exp_name)
+        dataset_dir = _prepare_dataset(dataset_files, exp_name, sample_rate=sr_hz)
         from train_prep import discard_prep_copies
 
         discard_prep_copies()
@@ -1067,7 +1132,7 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
                 str(RVC_ROOT / "rvc" / "train" / "preprocess" / "preprocess.py"),
                 str(exp_dir),
                 str(dataset_dir),
-                str(SR_HZ),
+                str(sr_hz),
                 str(WORKERS),
                 "Automatic",
                 "True",
@@ -1090,7 +1155,7 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
                 "rmvpe",
                 str(WORKERS),
                 "-",
-                str(SR_HZ),
+                str(sr_hz),
                 "custom",
                 str(assets.get("hubert") or ""),
                 "0",
@@ -1102,7 +1167,7 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
         )
         _write_fingerprint(exp_dir, fingerprint)
     if not (exp_dir / "filelist.txt").is_file():
-        _write_filelist_and_config(exp_dir)
+        _write_filelist_and_config(exp_dir, sample_rate=sr_hz)
     _run(
         [
             py,
@@ -1110,11 +1175,11 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None):
             exp_name,
             str(SAVE_EVERY_EPOCH),
             str(total),
-            str(assets.get("g") or ""),
-            str(assets.get("d") or ""),
+            str(g_path or ""),
+            str(d_path or ""),
             "-",
             str(BATCH),
-            str(SR_HZ),
+            str(sr_hz),
             "True",
             "True",
             "False",

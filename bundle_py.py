@@ -41,4 +41,8 @@ BUNDLE_PY = (
     "lyrics_asr.py",
     "licensing.py",
     "version.py",
+    "vc_pitch.py",
+    "vc_quality.py",
+    "voice_presets.py",
+    "train_quality.py",
 )

@@ -83,6 +83,7 @@ class OccupancyTests(unittest.TestCase):
                 self.assertTrue(occupancy.cancel_current(timeout=0.2))
         self.assertTrue(killer.called)
         self.assertFalse(occupancy.lock_path().is_file())
+        occupancy.clear_cancel()
 
     def test_cancel_does_not_kill_this_process(self):
         with mock.patch.object(occupancy, "_ps_commands", return_value=""):

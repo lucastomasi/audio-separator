@@ -82,12 +82,14 @@ def published_path(exp_name: str) -> Path:
     return runs_dir(exp_name) / "published.json"
 
 
-def write_job(exp_name: str, files: list, epochs) -> Path:
+def write_job(exp_name: str, files: list, epochs, sample_rate=None, preset=None) -> Path:
     dest = job_path(exp_name)
     payload = {
         "exp": exp_name,
         "epochs": epochs,
         "files": [str(Path(item).resolve()) for item in files if item],
+        "sample_rate": sample_rate,
+        "preset": preset,
     }
     dest.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return dest
@@ -342,7 +344,11 @@ def supervise(job_file: str) -> int:
         import rvc_train
 
         pth, index = rvc_train.execute_train(
-            exp, job.get("files") or [], epochs=job.get("epochs")
+            exp,
+            job.get("files") or [],
+            epochs=job.get("epochs"),
+            sample_rate=job.get("sample_rate"),
+            preset=job.get("preset"),
         )
         write_published(exp, ok=True, pth=pth, index=index)
         return 0

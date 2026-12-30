@@ -252,12 +252,12 @@ class RvcTrainTests(unittest.TestCase):
         src.write_bytes(b"wav")
         order = []
 
-        def prep(files, progress=None):
+        def prep(files, progress=None, **_kwargs):
             order.append("prep")
             progress(0.02, desc="ETA estimada ~1.0 h. Separando solo voz, sin dereverb.")
             return files
 
-        def dataset(files, name):
+        def dataset(files, name, **_kwargs):
             order.append("dataset")
             path = root / "entrada"
             path.mkdir()
@@ -339,10 +339,10 @@ class RvcTrainTests(unittest.TestCase):
             removed, {"weights": 1, "logs": 1, "entrada": 1, "snapshots": 1}
         )
 
-    def test_epochs_default_is_ten(self):
+    def test_epochs_default_is_calidad(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("RVC_TRAIN_EPOCHS", None)
-            self.assertEqual(rvc_train._epochs(), 10)
+            self.assertEqual(rvc_train._epochs(), 30)
 
     def test_ensure_savee_absolute_rewrites_relative_torch_save(self):
         tmp = tempfile.TemporaryDirectory()
