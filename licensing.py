@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 
 # Public half of the issuing key. Replace after `scripts/issue_license.py keygen`.
 # The private key must never be committed.
-PUBLIC_KEY_B64 = "H78djeCMSNitku4gnnpHeByrdAqs8bIPGh5NNcjB3pE="
+PUBLIC_KEY_B64 = "vigy/aEA3p62n3cMaAeUEfdwzEJ9hlbhOkv/+7yWg6k="
 
 KEY_PREFIX = "AS1"
 PLAN_PREMIUM = "premium"
