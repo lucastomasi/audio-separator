@@ -45,6 +45,8 @@ _CODE_FILES = frozenset(BUNDLE_PY) | {
     "requirements-vc.txt",
     "requirements.txt",
     "test.mp3",
+    "NOTICE.md",
+    "LICENSE",
 }
 _CODE_DIRS = ("pwa/", "scripts/", "third_party/vc/")
 _PRESERVE_PREFIXES = (
