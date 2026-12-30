@@ -25,6 +25,8 @@ class MacosRequirementsTests(unittest.TestCase):
         self.assertIn("yt-dlp==2026.12.12", pins)
         self.assertIn("scikit-learn", pins)
         self.assertIn("imageio-ffmpeg", pins)
+        self.assertIn("faster-whisper==1.2.1", pins)
+        self.assertIn("ctranslate2==4.6.0", pins)
         self.assertTrue(any(p.startswith("huggingface-hub") for p in pins))
 
     def test_app_venv_does_not_pin_conflicting_ml_stack(self):

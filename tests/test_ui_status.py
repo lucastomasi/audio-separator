@@ -36,6 +36,15 @@ class UiStatusTests(unittest.TestCase):
         msg = ui_status.fail("test", raw, "No pude descargar.")
         self.assertEqual(msg, "ffmpeg no pudo armar el MP4 del video.")
 
+    def test_fail_hides_youtube_transport_dump(self):
+        raw = ValueError(
+            "No pude leer canal, título e id de YouTube. ERROR: [youtube] "
+            "Unable to download API page: HTTPSConnection Failed to resolve"
+        )
+        msg = ui_status.fail("test", raw, "No pude descargar.")
+        self.assertEqual(msg, "No pude descargar.")
+        self.assertNotIn("HTTPSConnection", msg)
+
     def test_status_error_sets_class(self):
         upd = ui_status.status_update(ui_status.KIND_ERROR, "boom")
         classes = upd.get("elem_classes") or upd["elem_classes"]

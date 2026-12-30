@@ -74,8 +74,31 @@ def raise_youtube_failure(exc, fallback):
             "No encuentro ffmpeg para unir o convertir el video. "
             "Reinstalá la app o Completar instalación."
         ) from exc
+    if any(
+        token in blob
+        for token in (
+            "name or service not known",
+            "failed to resolve",
+            "nodename nor servname",
+            "temporary failure in name resolution",
+            "network is unreachable",
+            "connection refused",
+            "timed out",
+            "timeout",
+        )
+    ):
+        raise ValueError(
+            "No hay conexión para hablar con YouTube. "
+            "Revisá internet e intentá de nuevo."
+        ) from exc
     detail = _short_failure_detail(exc)
     if detail and detail.lower() not in fallback.lower():
+        lowered = detail.lower()
+        if any(
+            token in lowered
+            for token in ("error:", "httpconnection", "urllib", "traceback", "youtube]")
+        ):
+            raise ValueError(fallback) from exc
         raise ValueError(f"{fallback} {detail}") from exc
     raise ValueError(fallback) from exc
 

@@ -22,7 +22,9 @@ RUN_REMUX = "Pegando audio al video…"
 RUN_CLIP = "Recortando audio…"
 RUN_CHORDS = "Estimando acordes… puede tardar un minuto en Intel. No cierres la ventana."
 RUN_LYRIC = "Cambiando la letra… puede tardar varios minutos en Intel. No cierres la ventana."
+RUN_TRANSCRIBE = "Transcribiendo la letra original… puede tardar un minuto en Intel."
 RUN_TTS_INSTALL = "Instalando voces TTS… solo baja lo que falte."
+RUN_ASR_INSTALL = "Instalando el transcriptor de letra… solo baja lo que falte."
 RUN_UPDATE_CHECK = "Buscando actualizaciones…"
 RUN_UPDATE_APPLY = "Actualizando la app… no cierres la ventana."
 READY = "Audio listo. Elegí qué extraer y pulsá Separar."
@@ -41,7 +43,9 @@ MSG_COVER = "No se pudo generar la portada."
 MSG_INSTALL = "Falló la descarga. Pulsá Completar instalación de nuevo."
 MSG_CHORDS = "No se pudieron estimar los acordes."
 MSG_LYRIC = "No se pudo cambiar la letra."
+MSG_TRANSCRIBE = "No se pudo transcribir la letra original."
 MSG_TTS_INSTALL = "Falló la instalación de voces TTS."
+MSG_ASR_INSTALL = "Falló la instalación del transcriptor."
 MSG_UPDATE = "No se pudo actualizar la app."
 
 
@@ -71,6 +75,19 @@ def _usable_valueerror(exc: BaseException) -> str | None:
         return None
     lowered = msg.lower()
     if "traceback" in lowered or "is not defined" in lowered:
+        return None
+    if any(
+        token in lowered
+        for token in (
+            "httpconnection",
+            "urllib3",
+            "urllib.error",
+            "name or service not known",
+            "failed to resolve",
+            "error: [youtube]",
+            "caused by transporterror",
+        )
+    ):
         return None
     # Block stack/path leaks, not Spanish product messages that mention hubert_base/.
     if 'File "' in msg or "File '" in msg or ".py:" in msg:

@@ -77,12 +77,22 @@ class OccupancyTests(unittest.TestCase):
         occupancy.release(occupancy.HOLD_UVR)
 
     def test_cancel_sends_sigterm_then_clears(self):
-        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
-            occupancy.acquire(occupancy.HOLD_TRAIN, "voz")
-        with mock.patch.object(occupancy, "_kill_group") as killer:
-            self.assertTrue(occupancy.cancel_current(timeout=0.2))
+        occupancy.adopt(occupancy.HOLD_TRAIN, "voz", pid=999999, pgid=999999)
+        with mock.patch.object(occupancy, "_pid_alive", return_value=True):
+            with mock.patch.object(occupancy, "_kill_group") as killer:
+                self.assertTrue(occupancy.cancel_current(timeout=0.2))
         self.assertTrue(killer.called)
         self.assertFalse(occupancy.lock_path().is_file())
+
+    def test_cancel_does_not_kill_this_process(self):
+        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
+            occupancy.acquire(occupancy.HOLD_UVR)
+        with mock.patch.object(occupancy, "_kill_group") as killer:
+            self.assertTrue(occupancy.cancel_current(timeout=0.2))
+        killer.assert_not_called()
+        self.assertTrue(occupancy.is_cancelled())
+        occupancy.release(occupancy.HOLD_UVR)
+        occupancy.clear_cancel()
 
     def test_idle_infer_worker_is_not_busy_convert(self):
         """Warm or leftover infer_worker.py must not block Separar/Entrenar."""

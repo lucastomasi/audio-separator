@@ -584,6 +584,7 @@ def sound_separate(
     try:
         import occupancy
 
+        occupancy.clear_cancel()
         occupancy.acquire(occupancy.HOLD_UVR)
         try:
             import library

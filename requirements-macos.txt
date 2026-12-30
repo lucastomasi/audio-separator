@@ -32,3 +32,8 @@ pywebview
 picklescan
 safetensors
 cryptography
+# Local lyric transcription (Cambiar letra). ctranslate2 4.6 is the last
+# Intel macOS x86_64 wheel; newer 4.9 wheels are arm64-only on Mac.
+faster-whisper==1.2.1
+ctranslate2==4.6.0
+tokenizers>=0.13,<1

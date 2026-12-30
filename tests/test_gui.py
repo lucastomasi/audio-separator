@@ -48,7 +48,7 @@ class GuiWiringTests(unittest.TestCase):
             "_open_folder": (0, 1),
             "on_audio_ready": (1, 6),
             "show_vocal_components": (1, 4),
-            "reset_job": (0, 36),
+            "reset_job": (0, 38),
             "lock_clip_button": (0, 2),
             "clip_for_clone": (3, 3),
             "refresh_library_ui": (0, 1),
@@ -58,9 +58,11 @@ class GuiWiringTests(unittest.TestCase):
             "load_support_weights": (4, 1),
             "_pull_separated": (1, 2),
             "lock_convert_button": (0, 2),
-            "rvc_job": (5, 4),
+            "rvc_job": (8, 4),
             "lock_lyric_button": (0, 2),
             "lyric_job": (13, 5),
+            "transcribe_lyrics_job": (4, 3),
+            "install_asr_job": (0, 4),
             "lock_tts_install_button": (0, 2),
             "install_tts_job": (0, 4),
             "lock_check_updates_button": (0, 2),
@@ -116,9 +118,11 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_reset_job_clears_convert_and_join(self):
         out = app_jobs.reset_job()
-        self.assertEqual(len(out), 36)
+        self.assertEqual(len(out), 38)
         self.assertIsNone(out[34])
         self.assertIn("Audio Separator", out[35])
+        self.assertEqual(out[36], "")
+        self.assertEqual(out[37], "")
         self.assertIsNone(out[12])
         self.assertEqual(out[14], "Falta la voz y el instrumental.")
         self.assertFalse(out[15].get("interactive", True))
@@ -200,6 +204,9 @@ class GuiHeadlessCopyTests(unittest.TestCase):
         self.assertIn("Licencia", text)
         self.assertIn("Acerca de", text)
         self.assertIn("Comprar Premium", text)
+        self.assertIn("Letra original", text)
+        self.assertIn("Volver a transcribir", text)
+        self.assertIn("Instalar transcriptor", text)
         self.assertIn("Bienvenido a Audio Separator", text)
 
 

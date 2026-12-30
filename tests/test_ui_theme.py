@@ -230,7 +230,8 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertGreaterEqual(self.app.count('elem_classes=["desk-split"]'), 6)
         self.assertIn('elem_classes=["desk-pane", "desk-results"]', self.app)
         self.assertIn('elem_classes=["lyric-text"]', self.app)
-        self.assertIn("lines=12", self.app)
+        self.assertIn("Letra original", self.app)
+        self.assertIn("Volver a transcribir", self.app)
         self.assertIn("lines=22", self.app)
         self.assertIn("fill_width=True", self.app)
 

@@ -38,6 +38,7 @@ BUNDLE_PY = (
     "cpu_threads.py",
     "tts_clone.py",
     "lyric_swap.py",
+    "lyrics_asr.py",
     "licensing.py",
     "version.py",
 )

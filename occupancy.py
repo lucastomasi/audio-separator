@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,26 @@ _MESSAGES = {
     HOLD_CHORDS: MSG_CHORDS,
     HOLD_LYRIC: MSG_LYRIC,
 }
+
+MSG_CANCELLED = "Cancelado."
+_CANCEL = threading.Event()
+
+
+def request_cancel() -> None:
+    _CANCEL.set()
+
+
+def clear_cancel() -> None:
+    _CANCEL.clear()
+
+
+def is_cancelled() -> bool:
+    return _CANCEL.is_set()
+
+
+def raise_if_cancelled() -> None:
+    if _CANCEL.is_set():
+        raise ValueError(MSG_CANCELLED)
 
 
 @dataclass(frozen=True)
@@ -275,18 +296,33 @@ def _kill_group(pid: int | None, pgid: int | None, sig: int) -> None:
 
 
 def cancel_current(timeout: float = 2.0) -> bool:
-    """Stop the holder process group with SIGTERM, then SIGKILL."""
+    """Stop the holder. Never SIGTERM this process: UVR/RVC jobs run in-process."""
+    request_cancel()
     locked = _read_lock()
     if locked is None:
         snap = snapshot()
         if snap is None:
+            try:
+                from vc_runner import stop_vc_worker
+
+                stop_vc_worker()
+            except Exception:
+                pass
             return False
         locked = snap
     pid = locked.pid
     pgid = locked.pgid or pid
     if pid is None and pgid is None:
         _clear_lock()
-        return False
+        return True
+    if pid == os.getpid():
+        try:
+            from vc_runner import stop_vc_worker
+
+            stop_vc_worker()
+        except Exception:
+            pass
+        return True
     _kill_group(pid, pgid, signal.SIGTERM)
     deadline = time.time() + max(0.2, float(timeout))
     while time.time() < deadline:
