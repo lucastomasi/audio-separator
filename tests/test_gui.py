@@ -197,6 +197,10 @@ class GuiHeadlessCopyTests(unittest.TestCase):
         self.assertIn("Actualizaciones", text)
         self.assertIn("Buscar actualizaciones", text)
         self.assertIn("Actualizar app", text)
+        self.assertIn("Licencia", text)
+        self.assertIn("Acerca de", text)
+        self.assertIn("Comprar Premium", text)
+        self.assertIn("Bienvenido a Audio Separator", text)
 
 
 if __name__ == "__main__":

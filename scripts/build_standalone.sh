@@ -42,9 +42,11 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>2.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.0</string>
+	<string>200</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© Lucas Tomasi. Procesamiento local.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
@@ -102,6 +104,8 @@ while IFS= read -r f; do
   cp -f "$ROOT/$f" "$APPDIR/$f"
 done < <("$SRC_VENV/bin/python" -c "from bundle_py import BUNDLE_PY; print('\\n'.join(BUNDLE_PY))")
 cp -f "$ROOT/ui.css" "$APPDIR/ui.css"
+cp -f "$ROOT/NOTICE.md" "$APPDIR/NOTICE.md"
+cp -f "$ROOT/LICENSE" "$APPDIR/LICENSE"
 mkdir -p "$APPDIR/pwa"
 cp -f "$ROOT"/pwa/* "$APPDIR/pwa/"
 cp -f "$ROOT/convert_rvc.sh" "$APPDIR/convert_rvc.sh"
@@ -234,6 +238,9 @@ if [[ -f "$ICON_SRC" ]]; then
   fi
 fi
 
+echo "==> Firma"
+bash "$ROOT/scripts/sign_macos.sh" "$APP"
+
 echo "==> Zip"
 ZIP="$ROOT/dist/Audio-Separator-macOS-Intel.zip"
 rm -f "$ZIP"
@@ -251,6 +258,9 @@ ditto "$APP" "$STAGE/Audio Separator.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
 hdiutil create -volname "Audio Separator" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+if [[ -n "${AUDIO_SEPARATOR_SIGN_IDENTITY:-${DEVELOPER_ID_APPLICATION:-}}" ]] && command -v codesign >/dev/null 2>&1; then
+  codesign --force --sign "${AUDIO_SEPARATOR_SIGN_IDENTITY:-$DEVELOPER_ID_APPLICATION}" --timestamp "$DMG" || true
+fi
 rm -rf "$STAGE"
 
 echo "==> Done"

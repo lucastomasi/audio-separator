@@ -25,6 +25,9 @@ class FullZipIsCannedTests(unittest.TestCase):
         self.assertIn("import gradio, torch", text)
         self.assertNotIn("import av, gradio, torch", text)
         self.assertIn("bootstrap_macos.sh", text)
+        self.assertIn("sign_macos.sh", text)
+        self.assertIn("hdiutil create", text)
+        self.assertIn("Audio-Separator-macOS-Intel.dmg", text)
         self.assertNotIn("xtts", text)
         self.assertNotIn("clone_engine", text)
         self.assertNotIn("eleven_tts", text)
@@ -154,6 +157,8 @@ class BundlePyTests(unittest.TestCase):
             "ui_status.py",
             "gpu_secrets.py",
             "desktop.py",
+            "licensing.py",
+            "version.py",
         ):
             self.assertIn(name, names)
         self.assertNotIn("eleven_tts.py", names)

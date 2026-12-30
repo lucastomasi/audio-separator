@@ -168,6 +168,70 @@ button.primary {
   color: var(--as-text-secondary) !important;
 }
 
+.premium-badge {
+  text-align: right !important;
+  margin: 0 !important;
+}
+
+.premium-badge p,
+.premium-badge strong {
+  display: inline-block !important;
+  margin: 0 !important;
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  background: rgba(0, 113, 227, 0.12) !important;
+  color: #004A99 !important;
+  font-size: 0.75rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.02em !important;
+}
+
+.welcome-card {
+  margin: 0 0 10px !important;
+  padding: 14px 16px !important;
+  border-radius: 14px !important;
+  background: var(--as-surface) !important;
+  border: 1px solid var(--as-border) !important;
+  box-shadow: var(--as-shadow) !important;
+  animation: as-fade-in 280ms ease-out;
+}
+
+.welcome-copy h3 {
+  margin: 0 0 6px !important;
+  letter-spacing: -0.03em !important;
+}
+
+.upsell-card:empty,
+.upsell-card p:empty {
+  display: none !important;
+}
+
+.upsell-card {
+  margin: 0 0 10px !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  background: rgba(0, 113, 227, 0.08) !important;
+  border: 1px solid rgba(0, 113, 227, 0.22) !important;
+  color: var(--as-text) !important;
+}
+
+.step,
+.welcome-card,
+#job-status {
+  transition: background-color 180ms ease, border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+@keyframes as-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.step .empty.small,
+.step .empty {
+  color: var(--as-text-secondary) !important;
+}
+
 .hint {
   margin: 0 0 8px !important;
   font-size: 0.8rem !important;
@@ -888,6 +952,36 @@ a[download],
 .dark .lede,
 .dark .hint {
   color: var(--as-text-secondary) !important;
+}
+
+.dark .premium-badge p,
+.dark .premium-badge strong {
+  background: rgba(10, 108, 255, 0.22) !important;
+  color: #D6E8FF !important;
+}
+
+.dark .welcome-card,
+.dark .upsell-card {
+  background: var(--as-surface) !important;
+  border-color: var(--as-border) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --as-bg: #1C1C1E;
+    --as-surface: #2C2C2E;
+    --as-surface-2: #3A3A3C;
+    --as-fill: rgba(255, 255, 255, 0.08);
+    --as-border: rgba(255, 255, 255, 0.1);
+    --as-text: #F5F5F7;
+    --as-text-secondary: #C7C7CC;
+    --as-accent: #0A6CFF;
+    --as-ok: #30D158;
+    --as-warn: #FFD60A;
+    --as-error: #FF453A;
+    --as-disabled-bg: #3A3A3C;
+    --as-disabled-text: #E5E5EA;
+  }
 }
 
 .dark #main-tabs .tab-container[role="tablist"],
