@@ -285,6 +285,9 @@ def run_vc_infer(
     rms_mix_rate: float = 0.25,
     guide_f0_audio: str | None = None,
     melody_strength: float = 0.0,
+    proposed_pitch: bool = False,
+    proposed_pitch_threshold: float = 155.0,
+    embedder: str = "contentvec",
 ) -> str:
     out_path = _infer_output_path()
     job = {
@@ -300,9 +303,11 @@ def run_vc_infer(
         "filter_radius": int(filter_radius),
         "rms_mix_rate": float(rms_mix_rate),
         "split_audio": not (guide_f0_audio and float(melody_strength or 0) > 0),
-        "embedder": "contentvec",
+        "embedder": embedder or "contentvec",
         "guide_f0_audio": os.path.abspath(guide_f0_audio) if guide_f0_audio else "",
         "melody_strength": float(melody_strength or 0.0),
+        "proposed_pitch": bool(proposed_pitch),
+        "proposed_pitch_threshold": float(proposed_pitch_threshold or 155.0),
     }
     last_error = None
     for attempt in range(2):

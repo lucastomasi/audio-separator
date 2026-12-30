@@ -91,6 +91,8 @@ def main() -> int:
                 export_format="WAV",
                 clean_audio=False,
                 post_process=False,
+                proposed_pitch=bool(job.get("proposed_pitch", False)),
+                proposed_pitch_threshold=_job_float(job, "proposed_pitch_threshold", 155.0),
                 guide_f0_audio=job.get("guide_f0_audio") or None,
                 melody_strength=_job_float(job, "melody_strength", 0.0),
             )

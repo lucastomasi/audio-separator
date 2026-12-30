@@ -340,7 +340,9 @@ def synthesize_chatterbox(
     language: str = "es",
     exaggeration: float = 0.5,
     out_path: str | None = None,
-    max_new_tokens: int = 256,
+    max_new_tokens: int = 384,
+    temperature: float = 0.7,
+    top_p: float = 0.9,
 ) -> str:
     """Zero-shot clone with local Chatterbox ONNX q4."""
     import numpy as np
@@ -409,7 +411,7 @@ def synthesize_chatterbox(
         feeds.update(past)
         outputs = lm.run(None, feeds)
         logits = outputs[0][:, -1, :]
-        next_token = np.argmax(logits, axis=-1, keepdims=True).astype(np.int64)
+        next_token = _sample_token(logits, temperature=temperature, top_p=top_p)
         generate_tokens = np.concatenate((generate_tokens, next_token), axis=-1)
         if int(next_token.flatten()[0]) == STOP_SPEECH_TOKEN:
             break
@@ -431,6 +433,36 @@ def synthesize_chatterbox(
     )[0]
     dest = out_path or os.path.join(str(tts_root()), "chatterbox_out.wav")
     return _write_wav(dest, wav, S3GEN_SR)
+
+
+def _sample_token(logits, temperature: float = 0.7, top_p: float = 0.9):
+    """Nucleus sampling. temperature<=0 falls back to greedy (tests / deterministic)."""
+    import numpy as np
+
+    scores = np.asarray(logits, dtype=np.float64)
+    if scores.ndim == 1:
+        scores = scores[np.newaxis, :]
+    temp = float(temperature or 0.0)
+    if temp <= 1e-5:
+        token = np.argmax(scores, axis=-1, keepdims=True)
+        return token.astype(np.int64)
+    scaled = scores / temp
+    scaled = scaled - np.max(scaled, axis=-1, keepdims=True)
+    probs = np.exp(scaled)
+    probs = probs / np.maximum(probs.sum(axis=-1, keepdims=True), 1e-12)
+    p = float(top_p or 1.0)
+    if 0.0 < p < 1.0:
+        order = np.argsort(probs[0])[::-1]
+        cumulative = np.cumsum(probs[0, order])
+        cutoff = int(np.searchsorted(cumulative, p, side="left"))
+        keep = order[: max(1, cutoff + 1)]
+        mask = np.zeros_like(probs[0])
+        mask[keep] = probs[0, keep]
+        total = float(mask.sum())
+        if total > 0:
+            probs = (mask / total)[np.newaxis, :]
+    token = np.array([[int(np.random.choice(probs.shape[-1], p=probs[0]))]], dtype=np.int64)
+    return token
 
 
 def _empty_past(session, batch_size: int) -> dict:
@@ -600,11 +632,26 @@ def synthesize_line(
 ) -> str:
     mode = (mode or "").strip().lower()
     if mode in {"rvc", "piper", "piper_onnx", "biblioteca"}:
-        return synthesize_piper(text, language=language, out_path=out_path)
-    return synthesize_chatterbox(
-        text,
-        ref_audio_path or "",
-        language=language,
-        exaggeration=exaggeration,
-        out_path=out_path,
-    )
+        if piper_ready():
+            return synthesize_piper(text, language=language, out_path=out_path)
+        if chatterbox_ready() and ref_audio_path:
+            return synthesize_chatterbox(
+                text,
+                ref_audio_path,
+                language=language,
+                exaggeration=exaggeration,
+                out_path=out_path,
+            )
+        raise ValueError(MISSING_TTS)
+    try:
+        return synthesize_chatterbox(
+            text,
+            ref_audio_path or "",
+            language=language,
+            exaggeration=exaggeration,
+            out_path=out_path,
+        )
+    except Exception:
+        if piper_ready():
+            return synthesize_piper(text, language=language, out_path=out_path)
+        raise

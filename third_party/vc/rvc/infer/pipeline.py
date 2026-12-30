@@ -244,6 +244,29 @@ class Pipeline:
             )
             f0 = model.get_f0(x, p_len, filter_radius=0.006)
             del model
+        elif f0_method in ("hybrid", "rmvpe+fcpe", "median"):
+            rmvpe = RMVPE(
+                device=self.device, sample_rate=self.sample_rate, hop_size=self.window
+            )
+            f0_a = np.asarray(rmvpe.get_f0(x, filter_radius=0.03), dtype=np.float64)
+            del rmvpe
+            fcpe = FCPE(
+                device=self.device, sample_rate=self.sample_rate, hop_size=self.window
+            )
+            f0_b = np.asarray(fcpe.get_f0(x, p_len, filter_radius=0.006), dtype=np.float64)
+            del fcpe
+            n = min(len(f0_a), len(f0_b), int(p_len) if p_len else min(len(f0_a), len(f0_b)))
+            stacked = np.vstack(
+                [
+                    np.where(f0_a[:n] > 0, f0_a[:n], np.nan),
+                    np.where(f0_b[:n] > 0, f0_b[:n], np.nan),
+                ]
+            )
+            with np.errstate(all="ignore"):
+                f0 = np.nanmedian(stacked, axis=0)
+            f0 = np.nan_to_num(f0, nan=0.0)
+        else:
+            raise ValueError(f"Método F0 desconocido: {f0_method}")
 
         # Integer filter_radius is the median smoother. 0 leaves the F0 curve as RMVPE wrote it.
         # The 0.03 / 0.006 values above are voicing thresholds, not this knob.

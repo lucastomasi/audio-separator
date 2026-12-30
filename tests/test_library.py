@@ -109,6 +109,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(voices[0]["index"], index)
         choices = library.dropdown_choices(voices)
         self.assertIn("+index", choices[0][0])
+        self.assertIn("singer", choices[0][0])
 
     def test_voice_folder_wins_over_flat_copy(self):
         flat_dir = library.PATHS["rvc_voices"]

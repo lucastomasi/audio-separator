@@ -63,6 +63,16 @@ from app_jobs import (
     load_voice_into_library,
     train_rvc_job,
     rvc_job,
+    rename_voice_job,
+    delete_voice_job,
+    import_voice_url_job,
+    apply_convert_preset_job,
+    save_convert_preset_job,
+    suggest_pitch_job,
+    preview_rvc_job,
+    analyze_train_dataset_job,
+    apply_train_preset_job,
+    test_trained_voice_job,
     remix_job,
     remux_job,
     cover_job,
@@ -216,7 +226,7 @@ def _continue_last():
     )
 
 
-def _on_train(name, dataset, epochs, progress=gr.Progress()):
+def _on_train(name, dataset, epochs, preset=None, progress=gr.Progress()):
     name_s = (name or "").strip()
     if isinstance(dataset, (list, tuple)):
         files = [item for item in dataset if item]
@@ -243,7 +253,7 @@ def _on_train(name, dataset, epochs, progress=gr.Progress()):
             unlock,
         )
     rvc_upd, bar, train_btn = train_rvc_job(
-        name_s, files, epochs, False, None, progress
+        name_s, files, epochs, False, None, progress, preset=preset
     )
     rvc_btn = _convert_interactive()
     return rvc_upd, bar, rvc_btn, train_btn
@@ -614,6 +624,11 @@ def get_gui():
                                     variant="secondary",
                                     scale=1,
                                 )
+                            rvc_preset = gr.Radio(
+                                choices=["Natural", "Fiel", "Creativo"],
+                                value="Fiel",
+                                label="Preset",
+                            )
                             rvc_pitch = gr.Slider(
                                 -12,
                                 12,
@@ -621,7 +636,17 @@ def get_gui():
                                 step=1,
                                 label="Tono (semitonos)",
                             )
+                            rvc_auto_pitch = gr.Checkbox(
+                                False,
+                                label="Sugerir tono según el modelo",
+                            )
                             with gr.Accordion("Ajustes de conversión", open=False):
+                                rvc_f0 = gr.Dropdown(
+                                    choices=["hybrid", "rmvpe", "fcpe"],
+                                    value="hybrid",
+                                    label="Extractor de tono (F0)",
+                                    info="hybrid mezcla RMVPE y FCPE. Los dos corren en CPU.",
+                                )
                                 rvc_index_rate = gr.Slider(
                                     0.0,
                                     1.0,
@@ -646,35 +671,76 @@ def get_gui():
                                     label="Mezcla de volumen (rms_mix_rate)",
                                     info="0 = volumen del modelo. 1 = volumen de la voz original.",
                                 )
+                                rvc_formant = gr.Slider(
+                                    -4,
+                                    4,
+                                    value=0,
+                                    step=0.5,
+                                    label="Formante (semitonos)",
+                                )
+                                rvc_post = gr.Checkbox(
+                                    True,
+                                    label="Pulir salida (de-ess, compresión, aire, volumen)",
+                                )
                             with gr.Row(elem_classes=["action-row"]):
+                                rvc_preview_btn = gr.Button(
+                                    "Probar 8 segundos",
+                                    variant="secondary",
+                                )
                                 rvc_btn = gr.Button(
                                     "Convertir voz",
                                     variant="primary",
                                     elem_id="rvc-btn",
                                 )
+                                rvc_cancel_btn = gr.Button(
+                                    "Cancelar", variant="secondary"
+                                )
                             with gr.Accordion(
-                                "Cargar modelo (.pth / .index)",
+                                "Cargar modelo (.pth / .index / .zip)",
                                 open=(not bool(_rvc_choices)),
                             ):
                                 with gr.Row():
                                     rvc_model = gr.File(
-                                        label="Modelo .pth",
-                                        file_types=[".pth", ".pt"],
+                                        label="Modelo .pth o zip",
+                                        file_types=[".pth", ".pt", ".zip"],
                                     )
                                     rvc_index = gr.File(
                                         label="Índice .index (opcional)",
                                         file_types=[".index"],
                                     )
+                                rvc_url = gr.Textbox(
+                                    label="O pegá una URL (.pth / .index / .zip)",
+                                    lines=1,
+                                )
                                 with gr.Row(elem_classes=["action-row"]):
                                     load_rvc_btn = gr.Button(
                                         "Cargar en biblioteca",
                                         variant="secondary",
                                     )
+                                    load_rvc_url_btn = gr.Button(
+                                        "Importar URL",
+                                        variant="secondary",
+                                    )
+                                with gr.Row():
+                                    rvc_rename = gr.Textbox(
+                                        label="Nuevo nombre", lines=1
+                                    )
+                                    rename_rvc_btn = gr.Button(
+                                        "Renombrar", variant="secondary"
+                                    )
+                                    delete_rvc_btn = gr.Button(
+                                        "Borrar voz", variant="secondary"
+                                    )
+                                save_preset_btn = gr.Button(
+                                    "Guardar preset de este modelo",
+                                    variant="secondary",
+                                )
                         with gr.Column(
                             scale=5,
                             min_width=280,
                             elem_classes=["desk-pane", "desk-results"],
                         ):
+                            rvc_preview_src = out_audio("Original (8 s)")
                             rvc_audio = out_audio("Voz convertida")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_rvc_btn = gr.Button(
@@ -930,6 +996,9 @@ def get_gui():
                                     variant="primary",
                                     elem_id="lyric-btn",
                                 )
+                                lyric_cancel_btn = gr.Button(
+                                    "Cancelar", variant="secondary"
+                                )
                             with gr.Accordion("Ajustes de mezcla", open=False):
                                 lyric_melody = gr.Slider(
                                     0.0,
@@ -1003,7 +1072,7 @@ def get_gui():
                         elem_classes=["upsell-card"],
                     )
                     gr.Markdown(
-                        "El entrenamiento es en este Mac. 10 epochs de prueba.",
+                        "El entrenamiento es en este Mac. Calidad usa 30 epochs.",
                         elem_classes=["hint", "panel-subtitle"],
                     )
                     gr.Markdown(
@@ -1041,18 +1110,35 @@ def get_gui():
                                 continue_btn = gr.Button(
                                     "Continuar el último", variant="secondary"
                                 )
+                            train_preset = gr.Radio(
+                                choices=["Rápido", "Calidad", "Máxima"],
+                                value="Calidad",
+                                label="Preset de entrenamiento",
+                                info="Rápido 12 epochs · Calidad 30 · Máxima 60 (48 kHz si están los pesos).",
+                            )
                             train_epochs = gr.Slider(
                                 5,
-                                50,
-                                value=10,
+                                80,
+                                value=30,
                                 step=1,
-                                label="Epochs (CPU Intel: 10 de prueba)",
+                                label="Epochs (CPU Intel)",
+                            )
+                            train_report = gr.Markdown(
+                                "Subí audios para ver minutos útiles.",
+                                elem_classes=["hint"],
                             )
                             with gr.Row(elem_classes=["action-row"]):
                                 train_btn = gr.Button(
                                     "Entrenar",
                                     variant="primary",
                                     elem_id="train-btn",
+                                )
+                                train_test_btn = gr.Button(
+                                    "Probar voz entrenada",
+                                    variant="secondary",
+                                )
+                                train_cancel_btn = gr.Button(
+                                    "Cancelar", variant="secondary"
                                 )
                         with gr.Column(
                             scale=5,
@@ -1487,6 +1573,41 @@ def get_gui():
             inputs=[rvc_model, rvc_index, rvc_pick],
             outputs=[rvc_pick, status, rvc_model, rvc_index],
         )
+        load_rvc_url_btn.click(
+            import_voice_url_job,
+            inputs=[rvc_url, rvc_pick],
+            outputs=[rvc_pick, status],
+        )
+        rename_rvc_btn.click(
+            rename_voice_job,
+            inputs=[rvc_pick, rvc_rename],
+            outputs=[rvc_pick, status],
+        )
+        delete_rvc_btn.click(
+            delete_voice_job,
+            inputs=[rvc_pick],
+            outputs=[rvc_pick, status],
+        )
+        rvc_preset.change(
+            apply_convert_preset_job,
+            inputs=[rvc_preset, rvc_pick],
+            outputs=[rvc_index_rate, rvc_protect, rvc_rms, rvc_f0, rvc_post],
+        )
+        rvc_pick.change(
+            apply_convert_preset_job,
+            inputs=[rvc_preset, rvc_pick],
+            outputs=[rvc_index_rate, rvc_protect, rvc_rms, rvc_f0, rvc_post],
+        )
+        save_preset_btn.click(
+            save_convert_preset_job,
+            inputs=[rvc_pick, rvc_index_rate, rvc_protect, rvc_rms, rvc_f0, rvc_post],
+            outputs=[status],
+        )
+        rvc_auto_pitch.change(
+            suggest_pitch_job,
+            inputs=[rvc_in, rvc_pick],
+            outputs=[rvc_pitch, status],
+        )
         load_support_btn.click(
             load_support_weights,
             inputs=[rvc_hubert, rvc_rmvpe, rvc_g, rvc_d],
@@ -1525,8 +1646,38 @@ def get_gui():
                 rvc_index_rate,
                 rvc_protect,
                 rvc_rms,
+                rvc_f0,
+                rvc_auto_pitch,
+                rvc_formant,
+                rvc_post,
+                rvc_preset,
             ],
             outputs=[rvc_audio, remix_voice, status, rvc_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        preview_lock = rvc_preview_btn.click(
+            lock_convert_button,
+            outputs=[rvc_btn, status],
+        )
+        preview_event = preview_lock.then(
+            preview_rvc_job,
+            inputs=[
+                rvc_in,
+                rvc_pick,
+                train_dataset,
+                rvc_same,
+                rvc_pitch,
+                rvc_index_rate,
+                rvc_protect,
+                rvc_rms,
+                rvc_f0,
+                rvc_auto_pitch,
+                rvc_formant,
+                rvc_post,
+                rvc_preset,
+            ],
+            outputs=[rvc_preview_src, rvc_audio, status, rvc_btn],
             show_progress="full",
             concurrency_limit=1,
         )
@@ -1577,12 +1728,27 @@ def get_gui():
             lock_train_button,
             outputs=[train_btn, status],
         )
+        train_preset.change(
+            apply_train_preset_job,
+            inputs=[train_preset],
+            outputs=[train_epochs],
+        )
+        train_dataset.change(
+            analyze_train_dataset_job,
+            inputs=[train_dataset],
+            outputs=[train_report],
+        )
         train_event = train_lock.then(
             _on_train,
-            inputs=[train_name, train_dataset, train_epochs],
+            inputs=[train_name, train_dataset, train_epochs, train_preset],
             outputs=[rvc_pick, status, rvc_btn, train_btn],
             show_progress="full",
             concurrency_limit=1,
+        )
+        train_test_btn.click(
+            test_trained_voice_job,
+            inputs=[rvc_pick, rvc_in],
+            outputs=[rvc_audio, remix_voice, status, rvc_btn],
         )
         def _boot_ui():
             import library
@@ -1905,6 +2071,7 @@ def get_gui():
                 download_event,
                 clip_event,
                 convert_event,
+                preview_event,
                 train_event,
                 remux_event,
                 chords_event,
@@ -1914,6 +2081,21 @@ def get_gui():
                 lyric_transcribe_event,
                 tts_event,
             ],
+        )
+        rvc_cancel_btn.click(
+            _cancel_jobs,
+            outputs=[status],
+            cancels=[convert_event, preview_event],
+        )
+        train_cancel_btn.click(
+            _cancel_jobs,
+            outputs=[status],
+            cancels=[train_event],
+        )
+        lyric_cancel_btn.click(
+            _cancel_jobs,
+            outputs=[status],
+            cancels=[lyric_event],
         )
 
     return app

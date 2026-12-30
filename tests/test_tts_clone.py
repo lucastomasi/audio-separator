@@ -155,6 +155,12 @@ class TtsCloneTests(unittest.TestCase):
         self.assertEqual(sr, 22050)
         self.assertGreater(len(wave), 10)
 
+    def test_sample_token_greedy_when_cold(self):
+        logits = np.zeros((1, 8), dtype=np.float32)
+        logits[0, 3] = 4.0
+        token = tts_clone._sample_token(logits, temperature=0.0)
+        self.assertEqual(int(token.flatten()[0]), 3)
+
     def test_zero_index_rate_helpers(self):
         import importlib.util
 
