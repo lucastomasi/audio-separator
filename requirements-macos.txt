@@ -31,3 +31,4 @@ urllib3
 pywebview
 picklescan
 safetensors
+cryptography

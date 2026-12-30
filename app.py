@@ -87,6 +87,14 @@ from app_jobs import (
     check_updates_job,
     lock_apply_update_button,
     apply_update_job,
+    batch_separate_job,
+    license_status_markdown,
+    license_badge_markdown,
+    activate_license_job,
+    deactivate_license_job,
+    buy_premium_job,
+    dismiss_welcome_job,
+    refresh_license_chrome,
     _gradio_path,
     _install_status_line,
 )
@@ -234,8 +242,28 @@ def get_gui():
             with gr.Column(scale=1, min_width=220):
                 gr.Markdown("# Audio Separator", elem_classes=["app-header"])
                 gr.Markdown(
-                    "Separá, cambiá la voz y uní.",
+                    "Separá, cambiá la voz y uní. Todo corre en esta Mac.",
                     elem_classes=["lede"],
+                )
+            license_badge = gr.Markdown(
+                license_badge_markdown(),
+                elem_classes=["premium-badge"],
+            )
+        welcome = gr.Group(
+            visible=True,
+            elem_classes=["welcome-card"],
+        )
+        with welcome:
+            welcome_copy = gr.Markdown(
+                "### Bienvenido a Audio Separator\n\n"
+                "Separá voz e instrumental en esta Mac, sin subir el audio a ningún lado.",
+                elem_classes=["welcome-copy"],
+            )
+            with gr.Row(elem_classes=["action-row"]):
+                welcome_btn = gr.Button(
+                    "Empezar",
+                    variant="primary",
+                    elem_id="welcome-btn",
                 )
         status = gr.Markdown(_install_status_line(), elem_id="job-status")
         import library as _lib_ui
@@ -309,6 +337,10 @@ def get_gui():
                                             "Abrir carpeta", variant="secondary"
                                         )
                         with gr.Tab("YouTube"):
+                            youtube_upsell = gr.Markdown(
+                                "",
+                                elem_classes=["upsell-card"],
+                            )
                             with gr.Row(
                                 elem_classes=["desk-split"], equal_height=False
                             ):
@@ -366,6 +398,10 @@ def get_gui():
                         "Por defecto saca voz e instrumental. "
                         "En Intel tarda minutos; no cierres la ventana.",
                         elem_classes=["hint"],
+                    )
+                    free_limits_hint = gr.Markdown(
+                        "",
+                        elem_classes=["hint", "upsell-card"],
                     )
                     with gr.Row(
                         elem_classes=["desk-split"], equal_height=False
@@ -493,10 +529,39 @@ def get_gui():
                                 open_folder_btn = gr.Button(
                                     "Abrir carpeta", variant="secondary"
                                 )
+                    with gr.Accordion("Varias canciones (Premium)", open=False):
+                        batch_upsell = gr.Markdown(
+                            "",
+                            elem_classes=["upsell-card"],
+                        )
+                        batch_files = gr.File(
+                            label="Elegir canciones",
+                            file_count="multiple",
+                            file_types=[
+                                ".wav",
+                                ".mp3",
+                                ".flac",
+                                ".m4a",
+                                ".mp4",
+                            ],
+                        )
+                        with gr.Row(elem_classes=["action-row"]):
+                            batch_btn = gr.Button(
+                                "Separar lote",
+                                variant="secondary",
+                                elem_id="batch-btn",
+                            )
+                        batch_out = out_file(
+                            "Archivos del lote", file_count="multiple"
+                        )
 
             with gr.Tab("3 Convertir", id="convertir"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Convertir", elem_classes=["panel-title"])
+                    convert_upsell = gr.Markdown(
+                        "",
+                        elem_classes=["upsell-card"],
+                    )
                     gr.Markdown(
                         "La voz separada entra sola. El modelo solo cambia el timbre.",
                         elem_classes=["hint"],
@@ -716,6 +781,10 @@ def get_gui():
             with gr.Tab("Cambiar letra", id="letra"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Cambiar letra", elem_classes=["panel-title"])
+                    lyric_upsell = gr.Markdown(
+                        "",
+                        elem_classes=["upsell-card"],
+                    )
                     gr.Markdown(
                         "Nueva letra sobre la base original. "
                         "Cloná la voz separada o usá un modelo RVC. "
@@ -873,6 +942,10 @@ def get_gui():
             with gr.Tab("Entrenar", id="entrenar") as entrenar_tab:
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Entrenar", elem_classes=["panel-title"])
+                    train_upsell = gr.Markdown(
+                        "",
+                        elem_classes=["upsell-card"],
+                    )
                     gr.Markdown(
                         "El entrenamiento es en este Mac. "
                         "Separá solo la voz, sin quitar reverb. "
@@ -946,6 +1019,44 @@ def get_gui():
 
             with gr.Tab("Ajustes", id="ajustes"):
                 with gr.Tabs(elem_id="settings-tabs"):
+                    with gr.Tab("Licencia", id="licencia"):
+                        with gr.Group(elem_classes=["step"]):
+                            gr.Markdown("Licencia", elem_classes=["panel-title"])
+                            license_status = gr.Markdown(
+                                license_status_markdown(),
+                                elem_id="license-status",
+                            )
+                            gr.Markdown(
+                                "La clave se valida en esta Mac, sin internet. "
+                                "Guardala: las actualizaciones no la borran.",
+                                elem_classes=["hint"],
+                            )
+                            license_key = gr.Textbox(
+                                label="Clave Premium",
+                                placeholder="AS1.…",
+                                lines=2,
+                            )
+                            with gr.Row(elem_classes=["action-row"]):
+                                activate_btn = gr.Button(
+                                    "Activar licencia",
+                                    variant="primary",
+                                    elem_id="activate-license-btn",
+                                )
+                                deactivate_btn = gr.Button(
+                                    "Desactivar",
+                                    variant="secondary",
+                                )
+                                buy_btn = gr.Button(
+                                    "Comprar Premium",
+                                    variant="secondary",
+                                    elem_id="buy-premium-btn",
+                                )
+                    with gr.Tab("Acerca de", id="acerca"):
+                        with gr.Group(elem_classes=["step"]):
+                            about_copy = gr.Markdown(
+                                "",
+                                elem_id="about-copy",
+                            )
                     with gr.Tab("Instalación"):
                         with gr.Group(elem_classes=["step"]):
                             gr.Markdown("Instalación", elem_classes=["panel-title"])
@@ -1447,6 +1558,22 @@ def get_gui():
                 chords_btn,
             ],
         )
+        app.load(
+            refresh_license_chrome,
+            outputs=[
+                license_badge,
+                welcome,
+                welcome_copy,
+                youtube_upsell,
+                convert_upsell,
+                lyric_upsell,
+                train_upsell,
+                batch_upsell,
+                license_status,
+                about_copy,
+                free_limits_hint,
+            ],
+        )
         chords_lock = chords_btn.click(
             lock_chords_button,
             outputs=[chords_btn, status],
@@ -1558,6 +1685,60 @@ def get_gui():
                 update_detail,
                 apply_update_btn,
             ],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        welcome_btn.click(
+            dismiss_welcome_job,
+            outputs=[welcome],
+        )
+        activate_btn.click(
+            activate_license_job,
+            inputs=[license_key],
+            outputs=[license_status, license_badge, status, license_key],
+        ).then(
+            refresh_license_chrome,
+            outputs=[
+                license_badge,
+                welcome,
+                welcome_copy,
+                youtube_upsell,
+                convert_upsell,
+                lyric_upsell,
+                train_upsell,
+                batch_upsell,
+                license_status,
+                about_copy,
+                free_limits_hint,
+            ],
+        )
+        deactivate_btn.click(
+            deactivate_license_job,
+            outputs=[license_status, license_badge, status, license_key],
+        ).then(
+            refresh_license_chrome,
+            outputs=[
+                license_badge,
+                welcome,
+                welcome_copy,
+                youtube_upsell,
+                convert_upsell,
+                lyric_upsell,
+                train_upsell,
+                batch_upsell,
+                license_status,
+                about_copy,
+                free_limits_hint,
+            ],
+        )
+        buy_btn.click(
+            buy_premium_job,
+            outputs=[status],
+        )
+        batch_btn.click(
+            batch_separate_job,
+            inputs=[batch_files, stem_gui, target_format_gui],
+            outputs=[batch_out, status],
             show_progress="full",
             concurrency_limit=1,
         )

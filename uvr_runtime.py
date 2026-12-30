@@ -552,6 +552,28 @@ def sound_separate(
     target_format="WAV",
     progress=gr.Progress(),
 ):
+    try:
+        import licensing
+
+        licensing.guard_separation(
+            media_file,
+            main=main,
+            dereverb=dereverb,
+            target_format=target_format,
+        )
+    except Exception as error:
+        import licensing as _licensing
+
+        if isinstance(error, _licensing.LicenseError):
+            yield (
+                gr.update(),
+                gr.update(),
+                gr.update(),
+                status_update(KIND_ERROR, str(error)),
+                unlock_run_button(),
+            )
+            return
+        raise
     yield (
         gr.update(),
         gr.update(),
@@ -596,6 +618,12 @@ def sound_separate(
                 clear_ort_sessions()
             except Exception:
                 pass
+        try:
+            import licensing
+
+            licensing.record_separation()
+        except Exception:
+            pass
         yield vocal, background, files, status_update(KIND_OK, status), button
     except Exception as error:
         message = _separate_error_message(error)

@@ -4,6 +4,42 @@ App **local** para Mac **Intel** (o Apple Silicon con Rosetta): separar voz/inst
 
 Con el zip full enlatado, Separar / Entrenar / Convertir / Unir van **sin internet**. YouTube y Completar instalación (solo el zip lite o un clone) son opcionales y sí usan red.
 
+## Gratis y Premium
+
+La primera vez arranca una **prueba de 7 días** de Premium. Después queda el plan Gratis, salvo que actives una licencia.
+
+| | Gratis | Premium |
+|---|---|---|
+| Separar voz / instrumental | Sí | Sí |
+| Recortar, Unir, Acordes, Abrir carpeta | Sí | Sí |
+| Exportar | MP3 | MP3, WAV, FLAC |
+| Duración por canción | Hasta 4 minutos | Sin tope |
+| Separaciones | 5 por día | Sin tope |
+| YouTube | No | Sí |
+| Convertir voz (RVC) | No | Sí |
+| Entrenar RVC | No | Sí |
+| Cambiar letra | No | Sí |
+| Voz principal / quitar reverb | No | Sí |
+| Varias canciones a la vez | No | Sí |
+
+**Ajustes → Licencia:** estado, activar clave, desactivar, **Comprar Premium**. El botón abre `AUDIO_SEPARATOR_CHECKOUT_URL` (Mercado Pago, Lemon Squeezy o Stripe: alcanza un link de pago). Si no está definida, usa `https://example.com/comprar-audio-separator-premium`.
+
+La licencia se guarda en `~/Library/Application Support/Audio Separator/license.json` y **sobrevive a las actualizaciones**. La validación es offline (Ed25519). La clave privada **no** va en el repo.
+
+### Emitir claves
+
+```bash
+python3 scripts/issue_license.py keygen --out-dir ~/.audio-separator-keys --write-public
+python3 scripts/issue_license.py issue \
+  --private-key ~/.audio-separator-keys/license_private.pem \
+  --email cliente@ejemplo.com \
+  --plan premium
+# vencimiento opcional:
+#   --days 365
+```
+
+`--write-public` pega la clave pública en `licensing.py`. Guardá la privada fuera de git.
+
 ## Requisitos
 
 - macOS 13+
@@ -31,7 +67,9 @@ Para regenerar el `.app` (no hace falta en un clone normal):
 | `Audio-Separator-macOS-Intel.zip` | Full, pesos adentro (~2 GB) |
 | `Audio-Separator-macOS-Intel-Lite.zip` | Sin ~700 MB de RVC; **Completar instalación** la primera vez |
 
-**Entregable:** `dist/Audio-Separator-macOS-Intel.zip`. Copiá `Audio Separator.app` a Aplicaciones. Clic derecho → **Abrir**. No hace falta Terminal ni Grok. No está notarizado por Apple.
+**Entregable:** `dist/Audio-Separator-macOS-Intel.zip` y `dist/Audio-Separator-macOS-Intel.dmg`. En el DMG, arrastrá `Audio Separator.app` a Aplicaciones. Clic derecho → **Abrir**. No hace falta Terminal ni Grok.
+
+Sin `AUDIO_SEPARATOR_SIGN_IDENTITY` (o `DEVELOPER_ID_APPLICATION`) el build firma **ad-hoc**. Con Developer ID firma de verdad; si además hay perfil de notarytool o Apple ID + Team ID + app password, notariza.
 
 El alias de desarrollo en `~/grok` **no** es el producto.
 
@@ -40,6 +78,18 @@ Los zip **no** van en git. Se arman en un Mac Intel (o Rosetta) que ya tenga Pyt
 ```bash
 ./scripts/build_standalone.sh        # si faltan .venv / .venv-vc, los crea
 ./scripts/build_standalone_lite.sh
+```
+
+Firma y notarización (opcionales, en el Mac de build):
+
+```bash
+export AUDIO_SEPARATOR_SIGN_IDENTITY="Developer ID Application: Tu Nombre (TEAMID)"
+export AUDIO_SEPARATOR_NOTARY_PROFILE="audio-separator-notary"
+# o:
+# export AUDIO_SEPARATOR_APPLE_ID="vos@ejemplo.com"
+# export AUDIO_SEPARATOR_TEAM_ID="TEAMID"
+# export AUDIO_SEPARATOR_APP_PASSWORD="xxxx-xxxx-xxxx-xxxx"
+./scripts/build_standalone.sh
 ```
 
 `build_standalone.sh` copia los venvs al `.app`. `macos_launcher.sh` (el ejecutable del `.app`) vuelve a instalar deps si el zip llegó incompleto y el Mac tiene Python 3.12.
@@ -54,7 +104,9 @@ Los zip **no** van en git. Se arman en un Mac Intel (o Rosetta) que ya tenga Pyt
 
 Cerrar la ventana no corta un train ya largado. No relances el mismo nombre si sigue corriendo.
 
-**Ajustes → Actualizaciones:** Buscar actualizaciones y Actualizar app. En un clone usa git; en el `.app` copia solo el código y deja modelos, venvs y biblioteca. Después hay que cerrar y volver a abrir.
+**Ajustes → Actualizaciones:** Buscar actualizaciones y Actualizar app. En un clone usa git; en el `.app` copia solo el código y deja modelos, venvs y biblioteca. Después hay que cerrar y volver a abrir. La licencia en Application Support no se toca.
+
+**Ajustes → Acerca de:** versión, estado de licencia y créditos de los modelos.
 
 ## Desarrollo (manual, equivalente al .app)
 

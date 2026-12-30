@@ -19,3 +19,4 @@ requests
 urllib3
 onnxruntime-gpu==1.22.0
 # onnxruntime  # only CPU
+cryptography

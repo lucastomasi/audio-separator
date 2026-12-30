@@ -454,8 +454,30 @@ def clear_song_session(*, boot_empty=True):
     cleanup_work_temps()
 
 
+def _premium_block(feature):
+    import licensing
+
+    try:
+        licensing.require_premium(feature)
+    except licensing.LicenseError as error:
+        return str(error)
+    return None
+
+
 def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     unlock = unlock_download_button()
+    blocked = _premium_block("youtube")
+    if blocked:
+        return (
+            _keep(),
+            _keep(),
+            gr.update(),
+            status_update(KIND_ERROR, blocked),
+            unlock,
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
     if IS_ZERO_GPU and url_media and "youtube.com" in url_media:
         gr.Info("Esta opción no está disponible en Hugging Face.")
         return (
@@ -825,6 +847,9 @@ def train_rvc_job(
     progress=gr.Progress(),
 ):
     unlock = unlock_train_button()
+    blocked = _premium_block("train")
+    if blocked:
+        return refresh_library_ui(), status_update(KIND_ERROR, blocked), unlock
     channel_note = None
     try:
         from rvc_train import train_voice
@@ -891,6 +916,9 @@ def rvc_job(
     from rvc_engine import convert_voice
 
     unlock = unlock_convert_button()
+    blocked = _premium_block("rvc")
+    if blocked:
+        return _keep(), _keep(), status_update(KIND_ERROR, blocked), unlock
     try:
         progress(0.08, desc="Preparando motor de conversión…")
     except Exception:
@@ -1215,6 +1243,9 @@ def lyric_job(
 ):
     unlock = unlock_lyric_button()
     keep = (_keep(), _keep(), _keep(), unlock)
+    blocked = _premium_block("lyric")
+    if blocked:
+        return keep[0], keep[1], keep[2], status_update(KIND_ERROR, blocked), unlock
     import occupancy
 
     try:
@@ -1368,4 +1399,161 @@ def apply_update_job():
             MSG_UPDATE,
             unlock,
         )
+
+
+def batch_separate_job(files, stem, target_format="MP3", progress=gr.Progress()):
+    """Premium: separate several local songs in one pass."""
+    blocked = _premium_block("batch")
+    if blocked:
+        return None, status_update(KIND_ERROR, blocked)
+    paths = []
+    for item in files or []:
+        path = _gradio_path(item) or (item if isinstance(item, str) else None)
+        if path and os.path.isfile(str(path)):
+            paths.append(str(path))
+    if not paths:
+        return None, status_update(KIND_ERROR, "Elegí al menos una canción para el lote.")
+    from uvr_runtime import _sound_separate
+    import licensing
+
+    copied_all = []
+    errors = []
+    total = len(paths)
+    for index, path in enumerate(paths, start=1):
+        try:
+            progress((index - 1) / total, desc=f"Lote {index}/{total}…")
+        except Exception:
+            pass
+        try:
+            licensing.guard_separation(
+                path, target_format=target_format, batch_count=1
+            )
+            _vocal, _bg, copied, _status, _btn = _sound_separate(
+                path,
+                stem,
+                False,
+                False,
+                True,
+                True,
+                0.15,
+                0.7,
+                0.8,
+                0.2,
+                0.0,
+                0.0,
+                -15,
+                4.0,
+                1,
+                100,
+                0,
+                120,
+                11000,
+                0.1,
+                0.5,
+                0.25,
+                -20,
+                2.5,
+                15,
+                80,
+                3,
+                target_format,
+                progress=progress,
+            )
+            licensing.record_separation()
+            if copied:
+                copied_all.extend(copied if isinstance(copied, list) else [copied])
+        except Exception as error:
+            errors.append(f"{os.path.basename(path)}: {error}")
+    if not copied_all and errors:
+        return None, status_update(KIND_ERROR, "No pude separar el lote. " + errors[0])
+    note = f"Lote listo: {len(paths) - len(errors)} de {total} canciones."
+    if errors:
+        note += " Algunas fallaron."
+    return copied_all or None, _ok(note)
+
+
+def license_status_markdown():
+    import licensing
+
+    return licensing.status_markdown()
+
+
+def license_badge_markdown():
+    import licensing
+
+    return licensing.badge_markdown()
+
+
+def activate_license_job(license_key):
+    import licensing
+
+    try:
+        licensing.activate(license_key or "")
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            _ok("Licencia Premium activada."),
+            "",
+        )
+    except licensing.LicenseError as error:
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            status_update(KIND_ERROR, str(error)),
+            license_key or "",
+        )
+    except Exception as error:
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            _err("activate_license_job", error, "No pude activar esa clave."),
+            license_key or "",
+        )
+
+
+def deactivate_license_job():
+    import licensing
+
+    licensing.deactivate()
+    return (
+        licensing.status_markdown(),
+        licensing.badge_markdown(),
+        _ok("Licencia desactivada. Quedó el plan que corresponda."),
+        "",
+    )
+
+
+def buy_premium_job():
+    import licensing
+
+    url = licensing.open_checkout()
+    return _ok(f"Abrí el pago en el navegador: {url}")
+
+
+def dismiss_welcome_job():
+    import licensing
+
+    licensing.dismiss_onboarding()
+    return gr.update(visible=False)
+
+
+def refresh_license_chrome():
+    import licensing
+
+    premium = licensing.is_premium()
+    welcome_on = licensing.needs_onboarding()
+    return (
+        licensing.badge_markdown(),
+        gr.update(visible=welcome_on),
+        licensing.welcome_markdown(),
+        licensing.upsell_markdown(licensing.FEATURE_YOUTUBE),
+        licensing.upsell_markdown(licensing.FEATURE_RVC),
+        licensing.upsell_markdown(licensing.FEATURE_LYRIC),
+        licensing.upsell_markdown(licensing.FEATURE_TRAIN),
+        licensing.upsell_markdown(licensing.FEATURE_BATCH),
+        licensing.status_markdown(),
+        licensing.about_markdown(),
+        "" if premium else licensing.limits_markdown(),
+    )
+
 

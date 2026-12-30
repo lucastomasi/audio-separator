@@ -209,9 +209,17 @@ def show_vocal_components(value_name):
 
 
 def format_conf():
+    value = "WAV"
+    try:
+        import licensing
+
+        if not licensing.is_premium():
+            value = "MP3"
+    except Exception:
+        value = "WAV"
     return gr.Radio(
         choices=FORMAT_OPTIONS,
-        value="WAV",
+        value=value,
         label="Formato",
     )
 

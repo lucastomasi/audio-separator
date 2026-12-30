@@ -87,6 +87,23 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertGreaterEqual(contrast_ratio(disabled_text, disabled_bg), 4.5)
         self.assertGreaterEqual(contrast_ratio("#FFFFFF", _css_var(self.css, "--as-accent")), 4.5)
 
+    def test_dark_tokens_meet_aa(self):
+        dark = self.css.split(".dark {", 1)[1].split("}", 1)[0]
+        surface = _css_var(dark, "--as-surface")
+        text = _css_var(dark, "--as-text")
+        secondary = _css_var(dark, "--as-text-secondary")
+        warn = _css_var(dark, "--as-warn")
+        disabled_bg = _css_var(dark, "--as-disabled-bg")
+        disabled_text = _css_var(dark, "--as-disabled-text")
+        self.assertGreaterEqual(contrast_ratio(text, surface), 4.5)
+        self.assertGreaterEqual(contrast_ratio(secondary, surface), 4.5)
+        self.assertGreaterEqual(contrast_ratio(warn, surface), 4.5)
+        self.assertGreaterEqual(contrast_ratio(disabled_text, disabled_bg), 4.5)
+        self.assertIn("prefers-color-scheme: dark", self.css)
+        self.assertIn(".premium-badge", self.css)
+        self.assertIn(".welcome-card", self.css)
+        self.assertIn(".upsell-card", self.css)
+
     def test_primary_actions_share_one_rule(self):
         for token in (
             "#run-btn",
@@ -192,6 +209,9 @@ class UiThemeTokenTests(unittest.TestCase):
         self.assertIn("Cancelar", self.app)
         self.assertIn("Abrir carpeta", self.app)
         self.assertGreaterEqual(self.app.count("Abrir carpeta"), 6)
+        self.assertIn("premium-badge", self.app)
+        self.assertIn("welcome-card", self.app)
+        self.assertIn("Comprar Premium", self.app)
 
 
 if __name__ == "__main__":

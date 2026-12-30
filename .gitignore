@@ -34,6 +34,9 @@ library/train_data/
 library/train_runs/
 *.zip
 *.dmg
+.license-keys/
+license_private.pem
+license_private.b64
 /tmp/
 
 # System & OS
