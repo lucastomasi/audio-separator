@@ -111,24 +111,25 @@ class LyricSwapFlowTests(unittest.TestCase):
             _wav(dest, seconds=0.3)
             return dest
 
-        with mock.patch("tts_clone.piper_ready", return_value=True):
-            with mock.patch("tts_clone.synthesize_line", side_effect=fake_synth):
-                with mock.patch(
-                    "lyric_swap.detect_vocal_intervals",
-                    return_value=[(0.0, 1.0)],
-                ):
+        with mock.patch("tts_clone.chatterbox_ready", return_value=True):
+            with mock.patch("tts_clone.piper_ready", return_value=True):
+                with mock.patch("tts_clone.synthesize_line", side_effect=fake_synth):
                     with mock.patch(
-                        "rvc_engine.convert_voice", return_value=converted
-                    ) as convert:
-                        lyric_swap.swap_lyrics(
-                            "nueva",
-                            vocal_path=vocal,
-                            instrumental_path=inst,
-                            mode="Voz RVC de biblioteca",
-                            rvc_model=model,
-                            melody_strength=0.8,
-                            pitch=2,
-                        )
+                        "lyric_swap.detect_vocal_intervals",
+                        return_value=[(0.0, 1.0)],
+                    ):
+                        with mock.patch(
+                            "rvc_engine.convert_voice", return_value=converted
+                        ) as convert:
+                            lyric_swap.swap_lyrics(
+                                "nueva",
+                                vocal_path=vocal,
+                                instrumental_path=inst,
+                                mode="Voz RVC de biblioteca",
+                                rvc_model=model,
+                                melody_strength=0.8,
+                                pitch=2,
+                            )
         convert.assert_called_once()
         kwargs = convert.call_args.kwargs
         self.assertEqual(kwargs["pitch"], 2)

@@ -113,6 +113,9 @@ from app_jobs import (
     activate_license_job,
     deactivate_license_job,
     buy_premium_job,
+    manage_subscription_job,
+    restore_purchase_job,
+    refresh_license_job,
     dismiss_welcome_job,
     refresh_license_chrome,
     save_voicestudio_job,
@@ -1316,6 +1319,7 @@ def get_gui():
                             )
                             gr.Markdown(
                                 "La clave se valida en esta Mac, sin internet. "
+                                "Si hay red, Premium se renueva sola. "
                                 "Guardala: las actualizaciones no la borran.",
                                 elem_classes=["hint"],
                             )
@@ -1323,6 +1327,11 @@ def get_gui():
                                 label="Clave Premium",
                                 placeholder="AS1.…",
                                 lines=2,
+                            )
+                            restore_email = gr.Textbox(
+                                label="Email de la compra",
+                                placeholder="tu@email.com",
+                                lines=1,
                             )
                             with gr.Row(elem_classes=["action-row"]):
                                 activate_btn = gr.Button(
@@ -1338,6 +1347,22 @@ def get_gui():
                                     "Comprar Premium",
                                     variant="secondary",
                                     elem_id="buy-premium-btn",
+                                )
+                            with gr.Row(elem_classes=["action-row"]):
+                                manage_btn = gr.Button(
+                                    "Gestionar suscripción",
+                                    variant="secondary",
+                                    elem_id="manage-subscription-btn",
+                                )
+                                restore_btn = gr.Button(
+                                    "Restaurar compra",
+                                    variant="secondary",
+                                    elem_id="restore-purchase-btn",
+                                )
+                                refresh_btn = gr.Button(
+                                    "Actualizar licencia",
+                                    variant="secondary",
+                                    elem_id="refresh-license-btn",
                                 )
                     with gr.Tab("Acerca de", id="acerca"):
                         with gr.Group(elem_classes=["step"]):
@@ -1383,6 +1408,12 @@ def get_gui():
                                 ):
                                     tts_install_status = gr.Markdown(
                                         tts_status_text(),
+                                        elem_classes=["hint"],
+                                    )
+                                    gr.Markdown(
+                                        "Chatterbox (MIT) es el TTS de Premium. "
+                                        "Piper es_AR daniela **no está habilitada para uso comercial** "
+                                        "(cadena Lessac): queda como respaldo de solo uso personal.",
                                         elem_classes=["hint"],
                                     )
                                     with gr.Row(elem_classes=["action-row"]):
@@ -2289,6 +2320,51 @@ def get_gui():
         buy_btn.click(
             buy_premium_job,
             outputs=[status],
+        )
+        manage_btn.click(
+            manage_subscription_job,
+            outputs=[status],
+        )
+        restore_btn.click(
+            restore_purchase_job,
+            inputs=[restore_email],
+            outputs=[license_status, license_badge, status],
+        ).then(
+            refresh_license_chrome,
+            outputs=[
+                license_badge,
+                welcome,
+                welcome_copy,
+                youtube_upsell,
+                convert_upsell,
+                lyric_upsell,
+                train_upsell,
+                batch_upsell,
+                song_upsell,
+                license_status,
+                about_copy,
+                free_limits_hint,
+            ],
+        )
+        refresh_btn.click(
+            refresh_license_job,
+            outputs=[license_status, license_badge, status],
+        ).then(
+            refresh_license_chrome,
+            outputs=[
+                license_badge,
+                welcome,
+                welcome_copy,
+                youtube_upsell,
+                convert_upsell,
+                lyric_upsell,
+                train_upsell,
+                batch_upsell,
+                song_upsell,
+                license_status,
+                about_copy,
+                free_limits_hint,
+            ],
         )
         batch_btn.click(
             batch_separate_job,

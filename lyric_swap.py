@@ -317,7 +317,11 @@ def swap_lyrics(
     except Exception:
         remote = False
     if needs_tts and not remote:
-        if use_rvc and not tts_clone.piper_ready():
+        if use_rvc and not (
+            tts_clone.chatterbox_ready()
+            or tts_clone.piper_ready()
+            or tts_clone._hf_token()
+        ):
             raise ValueError(tts_clone.MISSING_TTS)
         if not use_rvc and not tts_clone.chatterbox_ready() and not tts_clone._hf_token():
             raise ValueError(tts_clone.MISSING_TTS)
@@ -356,7 +360,9 @@ def swap_lyrics(
         if not used_remote:
             tts_clone.synthesize_line(
                 line,
-                mode="piper" if use_rvc else "chatterbox",
+                mode="chatterbox" if tts_clone.chatterbox_ready() else (
+                    "piper" if use_rvc else "chatterbox"
+                ),
                 ref_audio_path=ref,
                 language=language or "es",
                 out_path=raw,

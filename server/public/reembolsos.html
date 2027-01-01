@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reembolsos y botón de arrepentimiento — Audio Separator</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="wrap legal">
+    <p><a href="/">← Inicio</a></p>
+    <h1>Reembolsos y botón de arrepentimiento</h1>
+    <p>Si contrataste a distancia, la Ley 24.240 (art. 34) y la Resolución 424/2020 te permiten revocar la compra dentro de los <strong>10 días corridos</strong> desde que se celebra el contrato o desde que recibís la clave, lo que ocurra último, sin costo ni responsabilidad, salvo el uso ya hecho cuando corresponda según la norma.</p>
+    <h2>Botón de arrepentimiento</h2>
+    <p>Usá este botón para pedir la baja y, si corresponde, el reembolso. No hace falta dar explicaciones.</p>
+    <p>
+      <a class="btn btn-gold" id="regret" href="mailto:hola@tudominio.com?subject=Bot%C3%B3n%20de%20arrepentimiento%20Audio%20Separator&amp;body=Quiero%20revocar%20la%20contrataci%C3%B3n%20de%20Audio%20Separator%20Premium.%0AEmail%20de%20Mercado%20Pago%3A%20">
+        Botón de arrepentimiento
+      </a>
+    </p>
+    <p>También podés cancelar la suscripción en Mercado Pago → Suscripciones. Al cancelar, no se emiten claves nuevas; la App sigue Premium hasta el vencimiento de la clave vigente y después vuelve a Gratis. Tus archivos locales no se borran.</p>
+    <h2>Reembolsos fuera de ese plazo</h2>
+    <p>Si un cobro se duplicó o Premium no se activó por un error nuestro, escribinos con el email de Mercado Pago y lo resolvemos. Los reembolsos se hacen por el mismo medio de pago cuando Mercado Pago lo permite.</p>
+    <h2>Contacto</h2>
+    <p id="contact-line">Contacto: el email publicado en la página de inicio.</p>
+  </main>
+  <script>
+    fetch("/config").then(r => r.json()).then(data => {
+      if (!data.contact_email) return;
+      const mail = data.contact_email;
+      const a = document.getElementById("regret");
+      a.href = "mailto:" + mail + "?subject=" + encodeURIComponent("Botón de arrepentimiento Audio Separator")
+        + "&body=" + encodeURIComponent("Quiero revocar la contratación de Audio Separator Premium.\nEmail de Mercado Pago: ");
+      document.getElementById("contact-line").textContent = "Contacto: " + mail;
+    }).catch(() => {});
+  </script>
+</body>
+</html>

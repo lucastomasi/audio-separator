@@ -1,0 +1,16 @@
+{
+  "note": "TEST-ONLY Ed25519 keypair. Not the owner's PUBLIC_KEY_B64.",
+  "private_key_b64": "nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=",
+  "public_key_b64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+  "payload": {
+    "v": 1,
+    "email": "ana@example.com",
+    "plan": "premium",
+    "iat": 1700000000,
+    "exp": 1703000000,
+    "sid": "preapproval-test-001",
+    "pend": 1702568000
+  },
+  "canonical": "{\"email\":\"ana@example.com\",\"exp\":1703000000,\"iat\":1700000000,\"pend\":1702568000,\"plan\":\"premium\",\"sid\":\"preapproval-test-001\",\"v\":1}",
+  "key": "AS1.eyJlbWFpbCI6ImFuYUBleGFtcGxlLmNvbSIsImV4cCI6MTcwMzAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwLCJwZW5kIjoxNzAyNTY4MDAwLCJwbGFuIjoicHJlbWl1bSIsInNpZCI6InByZWFwcHJvdmFsLXRlc3QtMDAxIiwidiI6MX0.KHy38_re3piEcHpQzdVOUW5IbITsZXnEucmHCKQExMhCcTxbsJI3cI1f1U39QXBU19LUpz7jU-VSuEqmsVpLAA"
+}

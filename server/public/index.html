@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audio Separator Premium — separar, convertir y crear en tu Mac</title>
+  <link rel="icon" href="/assets/app_icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="/"><img src="/assets/app_icon.png" alt=""> Audio Separator</a>
+      <nav>
+        <a href="#funciones">Funciones</a>
+        <a href="#precio">Precio</a>
+        <a href="#instalar">Instalar</a>
+        <a href="#faq">Preguntas</a>
+        <a href="/terminos.html">Términos</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap hero">
+      <div>
+        <p class="muted">App local para Mac Intel · el audio no sale de tu máquina</p>
+        <h1>Separá la voz. Convertí. Creá. Todo en tu Mac.</h1>
+        <p class="lead">Audio Separator procesa en tu computadora: separar voz e instrumental, clonar voces, cambiar la letra y generar canciones. Premium es una suscripción mensual por Mercado Pago.</p>
+        <div class="actions">
+          <a class="btn btn-gold" href="#suscribirme">Suscribirme</a>
+          <a class="btn btn-ghost" id="download-btn" href="#">Descargar para Mac</a>
+        </div>
+      </div>
+      <img class="hero-icon" src="/assets/app_icon.png" alt="Ícono de Audio Separator">
+    </section>
+
+    <section class="wrap" id="funciones">
+      <h2>Gratis y Premium</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Gratis</h3>
+          <ul>
+            <li>Separar voz e instrumental</li>
+            <li>Recortar, unir, acordes</li>
+            <li>Exportar MP3</li>
+            <li>Hasta 4 minutos por canción</li>
+            <li>5 separaciones por día</li>
+            <li>Prueba Premium de 7 días al primer arranque</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Premium</h3>
+          <ul>
+            <li>Todo lo de Gratis, sin topes</li>
+            <li>YouTube, WAV y FLAC</li>
+            <li>Convertir y entrenar voz (RVC)</li>
+            <li>Cambiar letra y generar canción</li>
+            <li>Mejores modelos: voz principal y quitar reverb</li>
+            <li>Varias canciones a la vez</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap">
+      <h2>Así se ve</h2>
+      <p class="muted">Capturas de la app nativa. Reemplazalas cuando armes el DMG de venta.</p>
+      <div class="shots">
+        <div class="shot">Separar</div>
+        <div class="shot">Convertir / Cambiar letra</div>
+        <div class="shot">Licencia Premium</div>
+      </div>
+    </section>
+
+    <section class="wrap" id="precio">
+      <h2>Precio</h2>
+      <article class="card" id="suscribirme">
+        <p class="muted">Suscripción mensual · Mercado Pago · Argentina</p>
+        <p class="price">USD <span id="usd">5</span> / mes</p>
+        <p>Se cobra un monto fijo de <strong>$ <span id="ars">8250</span> ARS</strong> por mes. El equivalente en dólares se actualiza en el servidor cuando cambia el tipo de cambio.</p>
+        <form class="checkout" id="checkout-form">
+          <input type="email" id="email" name="email" required placeholder="tu email de Mercado Pago" autocomplete="email">
+          <button class="btn btn-gold" type="submit">Suscribirme</button>
+        </form>
+        <p class="muted" id="checkout-msg"></p>
+      </article>
+    </section>
+
+    <section class="wrap" id="instalar">
+      <h2>Instalar en Mac (app sin notarizar)</h2>
+      <p>Por ahora no usamos Apple Developer ID. macOS va a avisar que no puede verificar al desarrollador. Es esperable.</p>
+      <ol class="install">
+        <li>Descargá el DMG y abrilo.</li>
+        <li>Arrastrá <strong>Audio Separator.app</strong> a Aplicaciones.</li>
+        <li>En Aplicaciones, <strong>clic derecho → Abrir</strong> (no doble clic la primera vez).</li>
+        <li>Confirmá <strong>Abrir</strong> en el diálogo de macOS.</li>
+        <li>La primera vez, en Ajustes → Instalación, pulsá <strong>Completar instalación</strong> para bajar los modelos. Hace falta internet solo esa vez.</li>
+      </ol>
+      <p class="muted">Si macOS dice que está dañada: en Terminal, <code>xattr -cr "/Applications/Audio Separator.app"</code> y volvé a abrir con clic derecho → Abrir.</p>
+    </section>
+
+    <section class="wrap" id="faq">
+      <h2>Preguntas frecuentes</h2>
+      <details><summary>¿El audio se sube a internet?</summary><p>No. Separar, convertir, entrenar y unir corren en tu Mac. El servidor solo cobra la suscripción y emite la clave.</p></details>
+      <details><summary>¿Puedo usarla sin internet?</summary><p>Sí, una vez instalados los modelos. Premium sigue hasta la fecha de vencimiento de la clave. Si hay red, la app renueva la clave sola.</p></details>
+      <details><summary>¿Cómo cancelo?</summary><p>Desde Mercado Pago, en Suscripciones, o con el botón de arrepentimiento. Al pausar o cancelar, no se renueva la clave; cuando vence, la app vuelve a Gratis y tus archivos quedan.</p></details>
+      <details><summary>Perdí la clave</summary><p>En la app: Ajustes → Licencia → Restaurar compra, con el email de Mercado Pago. Te reenviamos la clave.</p></details>
+      <details><summary>¿Funciona en Apple Silicon?</summary><p>Sí, con Rosetta. El build de venta es Mac Intel / x86_64.</p></details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p><a href="/terminos.html">Términos y condiciones</a> · <a href="/privacidad.html">Privacidad</a> · <a href="/reembolsos.html">Reembolsos y arrepentimiento</a> · <a id="contact" href="mailto:hola@tudominio.com">Contacto</a></p>
+      <p>© Lucas Tomasi. Audio Separator es una app local. Modelos de terceros: ver NOTICE en la app.</p>
+    </div>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

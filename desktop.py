@@ -105,6 +105,15 @@ def _offline_env():
     os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
 
 
+def _refresh_license_at_launch():
+    try:
+        import licensing
+
+        licensing.maybe_refresh(force=True)
+    except Exception:
+        traceback.print_exc()
+
+
 def start_server(port):
     try:
         from app import launch_app
@@ -269,6 +278,7 @@ def main():
         token = os.environ[TOKEN_ENV]
     port, url, already = resolve_server(token)
     threading.Thread(target=warmup_vc_worker, daemon=True).start()
+    threading.Thread(target=_refresh_license_at_launch, daemon=True).start()
 
     screen_w, screen_h = _primary_screen_size()
     width, height = preferred_window_size(screen_w, screen_h)

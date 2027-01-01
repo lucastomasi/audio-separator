@@ -1859,6 +1859,48 @@ def buy_premium_job():
     return _ok(f"Abrí el pago en el navegador: {url}")
 
 
+def manage_subscription_job():
+    import licensing
+
+    url = licensing.open_manage()
+    return _ok(f"Abrí la gestión de la suscripción: {url}")
+
+
+def restore_purchase_job(email):
+    import licensing
+
+    try:
+        message = licensing.restore_purchase(email or "")
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            _ok(message),
+        )
+    except licensing.LicenseError as error:
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            status_update(KIND_ERROR, str(error)),
+        )
+    except Exception as error:
+        return (
+            licensing.status_markdown(),
+            licensing.badge_markdown(),
+            _err("restore_purchase_job", error, "No pude restaurar la compra."),
+        )
+
+
+def refresh_license_job():
+    import licensing
+
+    licensing.maybe_refresh(force=True)
+    return (
+        licensing.status_markdown(),
+        licensing.badge_markdown(),
+        _ok("Licencia actualizada."),
+    )
+
+
 def dismiss_welcome_job():
     import licensing
 
@@ -1869,6 +1911,7 @@ def dismiss_welcome_job():
 def refresh_license_chrome():
     import licensing
 
+    licensing.maybe_refresh()
     premium = licensing.is_premium()
     welcome_on = licensing.needs_onboarding()
     return (

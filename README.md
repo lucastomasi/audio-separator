@@ -24,9 +24,11 @@ La primera vez arranca una **prueba de 7 días** de Premium. Después queda el p
 | Voz principal / quitar reverb | No | Sí |
 | Varias canciones a la vez | No | Sí |
 
-**Ajustes → Licencia:** estado, activar clave, desactivar, **Comprar Premium**. El botón abre `AUDIO_SEPARATOR_CHECKOUT_URL` (Mercado Pago, Lemon Squeezy o Stripe: alcanza un link de pago). Si no está definida, usa `https://example.com/comprar-audio-separator-premium`.
+**Ajustes → Licencia:** estado (activa / renovación pendiente / vencida), activar clave, desactivar, **Comprar Premium**, **Gestionar suscripción**, **Restaurar compra**. Comprar abre la landing (`AUDIO_SEPARATOR_CHECKOUT_URL`). Si hay red, la app renueva la clave sola; sin red sigue Premium hasta el `exp` de la clave.
 
 La licencia se guarda en `~/Library/Application Support/Audio Separator/license.json` y **sobrevive a las actualizaciones**. La validación es offline (Ed25519). La clave privada **no** va en el repo.
+
+Para cobrar y desplegar: `docs/VENDER.md`. El DMG de venta (`scripts/build_release.sh`) no trae modelos: la primera vez, Completar instalación.
 
 ### Emitir claves
 
@@ -170,6 +172,7 @@ Tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -q
+cd server && npm test
 ```
 
 No abras `desktop.py` y `./convert_rvc.sh` a la vez (OpenMP en Intel).

@@ -29,7 +29,7 @@ def _keypair():
     return private, base64.b64encode(pub).decode("ascii")
 
 
-def _issue(private, email="ana@example.com", plan="premium", exp=None, iat=None):
+def _issue(private, email="ana@example.com", plan="premium", exp=None, iat=None, sid=None, pend=None):
     payload = {
         "v": 1,
         "email": email,
@@ -37,6 +37,10 @@ def _issue(private, email="ana@example.com", plan="premium", exp=None, iat=None)
         "iat": int(iat if iat is not None else time.time()),
         "exp": exp,
     }
+    if sid:
+        payload["sid"] = sid
+    if pend is not None:
+        payload["pend"] = pend
     signature = private.sign(licensing.canonical_payload(payload))
     return licensing.encode_key(payload, signature)
 
@@ -178,6 +182,7 @@ class LicensingStoreTests(unittest.TestCase):
 
     def test_checkout_url_uses_env_then_placeholder(self):
         self.assertEqual(licensing.checkout_url(), licensing.DEFAULT_CHECKOUT_URL)
+        self.assertIn("workers.dev", licensing.DEFAULT_CHECKOUT_URL)
         with mock.patch.dict(
             os.environ,
             {"AUDIO_SEPARATOR_CHECKOUT_URL": "https://mpago.la/audio-separator"},
@@ -341,6 +346,8 @@ class LicenseUiCopyTests(unittest.TestCase):
         self.assertIn("Comprar Premium", text)
         self.assertIn("Activar licencia", text)
         self.assertIn("Desactivar", text)
+        self.assertIn("Gestionar suscripción", text)
+        self.assertIn("Restaurar compra", text)
         self.assertIn("Bienvenido a Audio Separator", text)
         self.assertIn("licensing.py", (ROOT / "bundle_py.py").read_text(encoding="utf-8"))
         self.assertIn("version.py", (ROOT / "bundle_py.py").read_text(encoding="utf-8"))
@@ -353,6 +360,118 @@ class LicenseUiCopyTests(unittest.TestCase):
         issue = (ROOT / "scripts" / "issue_license.py").read_text(encoding="utf-8")
         self.assertIn("keygen", issue)
         self.assertIn("Ed25519", issue)
+
+    def test_shared_signing_vector_matches_python(self):
+        vector = json.loads(
+            (ROOT / "tests" / "fixtures" / "license_vector.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            licensing.canonical_payload(vector["payload"]).decode("utf-8"),
+            vector["canonical"],
+        )
+        self.assertNotEqual(vector["public_key_b64"], licensing.PUBLIC_KEY_B64)
+        with mock.patch.dict(
+            os.environ, {"AUDIO_SEPARATOR_LICENSE_PUBKEY": vector["public_key_b64"]}
+        ):
+            info = licensing.inspect_key(vector["key"], now=1_700_000_100)
+        self.assertEqual(info["email"], "ana@example.com")
+        self.assertEqual(info["sid"], "preapproval-test-001")
+        self.assertEqual(info["exp"], 1703000000)
+
+
+class SubscriptionRefreshTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name) / "data"
+        self.data.mkdir()
+        self.private, self.pub = _keypair()
+        self.env = {
+            "AUDIO_SEPARATOR_DATA": str(self.data),
+            "AUDIO_SEPARATOR_LICENSE_PUBKEY": self.pub,
+            "AUDIO_SEPARATOR_LICENSE_SERVER": "https://license.test",
+        }
+        self._patch = mock.patch.dict(os.environ, self.env, clear=False)
+        self._patch.start()
+        self.addCleanup(self._patch.stop)
+        started = int(time.time()) - 10 * 86400
+        now = int(time.time())
+        licensing._write_json(
+            licensing.trial_path(),
+            {
+                "started_at": started,
+                "last_seen": now,
+                "mac": licensing._trial_mac(started, now),
+            },
+        )
+
+    def test_grace_keeps_premium_as_renewal_pending(self):
+        now = int(time.time())
+        key = _issue(
+            self.private,
+            exp=now + 2 * 86400,
+            pend=now - 60,
+            sid="sub-grace",
+        )
+        licensing.activate(key)
+        ent = licensing.current_entitlement()
+        self.assertTrue(ent.premium)
+        self.assertEqual(ent.subscription_state, licensing.STATE_PENDING)
+        self.assertIn("renovación pendiente", licensing.status_markdown())
+
+    def test_expired_subscription_falls_back_to_free_and_keeps_files(self):
+        now = int(time.time())
+        song = self.data / "mi-cancion.wav"
+        song.write_bytes(b"RIFF")
+        key = _issue(self.private, exp=now - 10, pend=now - 86400, sid="sub-old")
+        path = licensing.license_path()
+        activated_at = now - 40 * 86400
+        licensing._write_json(
+            path,
+            {
+                "key": key,
+                "activated_at": activated_at,
+                "email": "ana@example.com",
+                "mac": licensing._license_mac(key, activated_at),
+            },
+        )
+        ent = licensing.current_entitlement()
+        self.assertFalse(ent.premium)
+        self.assertEqual(ent.plan, "free")
+        self.assertEqual(ent.subscription_state, licensing.STATE_EXPIRED)
+        self.assertIn("venc", licensing.status_markdown().lower())
+        self.assertTrue(song.is_file())
+        self.assertEqual(song.read_bytes(), b"RIFF")
+
+    def test_refresh_replaces_key_when_server_returns_a_new_one(self):
+        now = int(time.time())
+        old = _issue(self.private, exp=now + 86400, pend=now + 3600, sid="sub-1")
+        licensing.activate(old)
+        new = _issue(self.private, exp=now + 40 * 86400, pend=now + 31 * 86400, sid="sub-1")
+        with mock.patch.object(licensing, "_post_json", return_value={"ok": True, "key": new}):
+            ent = licensing.maybe_refresh(force=True)
+        self.assertTrue(ent.premium)
+        stored = json.loads((self.data / "license.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored["key"], new)
+
+    def test_refresh_offline_keeps_working_until_exp(self):
+        now = int(time.time())
+        key = _issue(self.private, exp=now + 10 * 86400, pend=now + 5 * 86400, sid="sub-off")
+        licensing.activate(key)
+        with mock.patch.object(licensing, "_post_json", return_value=None):
+            ent = licensing.maybe_refresh(force=True)
+        self.assertTrue(ent.premium)
+        self.assertEqual(ent.plan, "premium")
+
+    def test_restore_asks_server_to_resend_email(self):
+        with mock.patch.object(
+            licensing, "_post_json", return_value={"ok": True}
+        ) as posted:
+            message = licensing.restore_purchase("ana@example.com")
+        posted.assert_called_once()
+        self.assertIn("reenviamos", message.lower())
+        with self.assertRaises(licensing.LicenseError):
+            licensing.restore_purchase("no-es-email")
 
 
 if __name__ == "__main__":

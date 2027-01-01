@@ -134,8 +134,17 @@ def missing_tts_assets() -> list[str]:
 def tts_status_line() -> str:
     missing = missing_tts_assets()
     if not missing:
-        return "TTS local listo (Chatterbox q4 y Piper es_AR)."
-    return "Faltan voces TTS: " + ", ".join(missing) + ". Instalalas acá; no se bajan a mitad del trabajo."
+        return (
+            "TTS local listo (Chatterbox q4, uso comercial MIT). "
+            "Piper es_AR daniela queda como respaldo de **solo uso personal**."
+        )
+    return (
+        "Faltan voces TTS: "
+        + ", ".join(missing)
+        + ". Chatterbox es el motor comercial. "
+        "Piper es_AR daniela es solo uso personal. "
+        "Instalalas acá; no se bajan a mitad del trabajo."
+    )
 
 
 def _hf_token() -> str | None:

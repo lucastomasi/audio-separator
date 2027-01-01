@@ -1,8 +1,11 @@
 """Offline Premium licensing for Audio Separator.
 
 License keys are Ed25519-signed. The app ships only the public key.
-Validation never needs the network. An optional activation URL may be
-set, but a failed online check never blocks a locally valid key.
+Validation never needs the network. Subscription keys carry ``exp``
+(billing period end plus a few days of grace) and a subscription id.
+When the Mac is online the app silently refreshes the key; offline it
+keeps working until ``exp``. An optional activation URL may be set, but
+a failed online check never blocks a locally valid key.
 
 User data lives in Application Support so updates keep the license.
 """
@@ -39,9 +42,22 @@ USAGE_FILENAME = "usage.json"
 ONBOARDING_FILENAME = "onboarding.json"
 
 CHECKOUT_URL_ENV = "AUDIO_SEPARATOR_CHECKOUT_URL"
-DEFAULT_CHECKOUT_URL = "https://example.com/comprar-audio-separator-premium"
+# Production landing / checkout. Override with AUDIO_SEPARATOR_CHECKOUT_URL.
+DEFAULT_CHECKOUT_URL = "https://audio-separator.lucas-tomasi.workers.dev/#suscribirme"
+LICENSE_SERVER_ENV = "AUDIO_SEPARATOR_LICENSE_SERVER"
+DEFAULT_LICENSE_SERVER = "https://audio-separator.lucas-tomasi.workers.dev"
+MANAGE_URL_ENV = "AUDIO_SEPARATOR_MANAGE_URL"
+DEFAULT_MANAGE_URL = "https://www.mercadopago.com.ar/subscriptions"
 ACTIVATION_URL_ENV = "AUDIO_SEPARATOR_ACTIVATION_URL"
 PUBKEY_ENV = "AUDIO_SEPARATOR_LICENSE_PUBKEY"
+
+GRACE_DAYS = 5
+REFRESH_INTERVAL_SECONDS = 86400
+REFRESH_FILENAME = "license_refresh.json"
+
+STATE_ACTIVE = "activa"
+STATE_PENDING = "renovacion_pendiente"
+STATE_EXPIRED = "vencida"
 
 _TRIAL_PEPPER = b"audio-separator-trial-v1"
 _LICENSE_PEPPER = b"audio-separator-license-v1"
@@ -120,13 +136,20 @@ class Entitlement:
     trial_days_left: int
     source: str
     label: str
+    subscription_state: str = ""
+    subscription_id: str | None = None
+    period_end: int | None = None
 
     def badge(self) -> str:
         if self.plan == PLAN_PREMIUM:
+            if self.subscription_state == STATE_PENDING:
+                return "Premium · renovación"
             return "Premium"
         if self.plan == PLAN_TRIAL:
             left = max(0, int(self.trial_days_left))
             return f"Prueba · {left} d"
+        if self.subscription_state == STATE_EXPIRED:
+            return "Gratis · vencida"
         return "Gratis"
 
 
@@ -202,7 +225,18 @@ def verify_signature(payload_raw: bytes, signature: bytes) -> None:
         raise LicenseError("No pude verificar la clave.") from exc
 
 
-def inspect_key(license_key: str, *, now: float | None = None) -> dict:
+def _optional_int(value, error_message: str) -> int | None:
+    if value in (None, "", 0, "0"):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise LicenseError(error_message) from exc
+
+
+def inspect_key(
+    license_key: str, *, now: float | None = None, allow_expired: bool = False
+) -> dict:
     payload, payload_raw, signature = parse_key(license_key)
     verify_signature(payload_raw, signature)
     plan = str(payload.get("plan") or "").strip().lower()
@@ -211,23 +245,43 @@ def inspect_key(license_key: str, *, now: float | None = None) -> dict:
         raise LicenseError("Esa clave no es de Premium.")
     if not email or "@" not in email:
         raise LicenseError("Esa clave no tiene un email válido.")
-    exp = payload.get("exp")
-    expires_at = None
-    if exp not in (None, "", 0, "0"):
-        try:
-            expires_at = int(exp)
-        except (TypeError, ValueError) as exc:
-            raise LicenseError("Esa clave tiene un vencimiento inválido.") from exc
-        stamp = _now() if now is None else now
-        if stamp >= expires_at:
-            raise LicenseError("Esa licencia ya venció.")
+    expires_at = _optional_int(
+        payload.get("exp"), "Esa clave tiene un vencimiento inválido."
+    )
+    period_end = _optional_int(
+        payload.get("pend"), "Esa clave tiene un vencimiento inválido."
+    )
+    stamp = _now() if now is None else now
+    expired = bool(expires_at is not None and stamp >= expires_at)
+    if expired and not allow_expired:
+        raise LicenseError("Esa licencia ya venció.")
+    sid = str(payload.get("sid") or "").strip() or None
     return {
         "email": email,
         "plan": plan,
         "exp": expires_at,
+        "pend": period_end,
+        "sid": sid,
         "iat": payload.get("iat"),
+        "expired": expired,
         "payload": payload,
     }
+
+
+def subscription_state_for(info: dict, *, now: float | None = None) -> str:
+    """activa / renovacion_pendiente / vencida for a verified payload."""
+    stamp = _now() if now is None else now
+    exp = info.get("exp")
+    if exp is None:
+        return STATE_ACTIVE
+    if stamp >= int(exp):
+        return STATE_EXPIRED
+    pend = info.get("pend")
+    if pend is None:
+        pend = int(exp) - GRACE_DAYS * 86400
+    if stamp >= int(pend):
+        return STATE_PENDING
+    return STATE_ACTIVE
 
 
 def _data_file(name: str) -> str:
@@ -369,23 +423,38 @@ def _stored_license() -> dict | None:
 
 def current_entitlement() -> Entitlement:
     stored = _stored_license()
+    expired_email = None
+    expired_sid = None
+    expired_exp = None
     if stored:
         try:
-            info = inspect_key(stored["key"])
-            exp = info["exp"]
-            label = "Premium"
-            if exp:
-                when = datetime.fromtimestamp(exp, tz=timezone.utc).strftime("%Y-%m-%d")
-                label = f"Premium · vence {when}"
-            return Entitlement(
-                plan=PLAN_PREMIUM,
-                premium=True,
-                email=info["email"],
-                expires_at=exp,
-                trial_days_left=0,
-                source="license",
-                label=label,
-            )
+            info = inspect_key(stored["key"], allow_expired=True)
+            state = subscription_state_for(info)
+            if state != STATE_EXPIRED:
+                exp = info["exp"]
+                label = "Premium · activa"
+                if state == STATE_PENDING:
+                    label = "Premium · renovación pendiente"
+                elif exp:
+                    when = datetime.fromtimestamp(exp, tz=timezone.utc).strftime(
+                        "%Y-%m-%d"
+                    )
+                    label = f"Premium · activa · vence {when}"
+                return Entitlement(
+                    plan=PLAN_PREMIUM,
+                    premium=True,
+                    email=info["email"],
+                    expires_at=exp,
+                    trial_days_left=0,
+                    source="license",
+                    label=label,
+                    subscription_state=state,
+                    subscription_id=info.get("sid"),
+                    period_end=info.get("pend"),
+                )
+            expired_email = info["email"]
+            expired_sid = info.get("sid")
+            expired_exp = info.get("exp")
         except LicenseError:
             pass
     trial = ensure_trial()
@@ -400,14 +469,21 @@ def current_entitlement() -> Entitlement:
             source="trial",
             label=f"Prueba Premium · {left} día{'s' if left != 1 else ''}",
         )
+    label = "Gratis"
+    state = ""
+    if expired_email:
+        label = "Gratis · suscripción vencida"
+        state = STATE_EXPIRED
     return Entitlement(
         plan=PLAN_FREE,
         premium=False,
-        email=None,
-        expires_at=None,
+        email=expired_email,
+        expires_at=expired_exp,
         trial_days_left=0,
         source="free",
-        label="Gratis",
+        label=label,
+        subscription_state=state,
+        subscription_id=expired_sid,
     )
 
 
@@ -432,8 +508,45 @@ def checkout_url() -> str:
     return value or DEFAULT_CHECKOUT_URL
 
 
+def license_server_url() -> str:
+    value = (os.environ.get(LICENSE_SERVER_ENV) or "").strip().rstrip("/")
+    if value:
+        return value
+    checkout = checkout_url()
+    if "://" in checkout:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(checkout)
+        if parts.scheme and parts.netloc:
+            return f"{parts.scheme}://{parts.netloc}"
+    return DEFAULT_LICENSE_SERVER
+
+
+def manage_url() -> str:
+    value = (os.environ.get(MANAGE_URL_ENV) or "").strip()
+    return value or DEFAULT_MANAGE_URL
+
+
 def open_checkout() -> str:
     url = checkout_url()
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    return url
+
+
+def open_manage() -> str:
+    url = manage_url()
+    stored = _stored_license()
+    if stored:
+        try:
+            info = inspect_key(stored["key"], allow_expired=True)
+            sid = info.get("sid")
+            if sid:
+                url = f"{license_server_url()}/gestionar?sid={sid}"
+        except LicenseError:
+            pass
     try:
         webbrowser.open(url)
     except Exception:
@@ -468,14 +581,18 @@ def activate(license_key: str) -> Entitlement:
     _optional_online_check(license_key.strip())
     activated_at = int(_now())
     key = license_key.strip().replace(" ", "").replace("\n", "")
+    record = {
+        "key": key,
+        "activated_at": activated_at,
+        "email": info["email"],
+        "mac": _license_mac(key, activated_at),
+    }
+    if info.get("sid"):
+        record["sid"] = info["sid"]
+    _write_json(license_path(), record)
     _write_json(
-        license_path(),
-        {
-            "key": key,
-            "activated_at": activated_at,
-            "email": info["email"],
-            "mac": _license_mac(key, activated_at),
-        },
+        refresh_path(),
+        {"last_refresh_at": activated_at, "last_attempt_at": activated_at},
     )
     return current_entitlement()
 
@@ -570,17 +687,127 @@ def dismiss_onboarding() -> None:
     _write_json(onboarding_path(), {"dismissed": True, "at": int(_now())})
 
 
+def refresh_path() -> str:
+    return _data_file(REFRESH_FILENAME)
+
+
+def _post_json(url: str, payload: dict, timeout: float = 6) -> dict | None:
+    import urllib.error
+    import urllib.request
+
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "AudioSeparator-License",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def maybe_refresh(*, force: bool = False) -> Entitlement:
+    """Ask the license server for a renewed key. Offline use keeps working."""
+    stored = _stored_license()
+    now = int(_now())
+    meta = _read_json(refresh_path()) or {}
+    last = 0
+    try:
+        last = int(meta.get("last_refresh_at") or 0)
+    except (TypeError, ValueError):
+        last = 0
+    if stored and not force and last and now - last < REFRESH_INTERVAL_SECONDS:
+        return current_entitlement()
+    _write_json(
+        refresh_path(),
+        {**meta, "last_attempt_at": now, "last_refresh_at": last},
+    )
+    if not stored:
+        return current_entitlement()
+    data = _post_json(
+        f"{license_server_url()}/license/refresh",
+        {"key": stored["key"]},
+    )
+    if not data:
+        return current_entitlement()
+    new_key = str(data.get("key") or "").strip()
+    if new_key:
+        try:
+            activate(new_key)
+        except LicenseError:
+            pass
+    _write_json(
+        refresh_path(),
+        {"last_refresh_at": now, "last_attempt_at": now},
+    )
+    return current_entitlement()
+
+
+def restore_purchase(email: str) -> str:
+    address = (email or "").strip()
+    if "@" not in address:
+        raise LicenseError("Escribí el email con el que pagaste Premium.")
+    data = _post_json(
+        f"{license_server_url()}/license/restore",
+        {"email": address},
+        timeout=8,
+    )
+    if not data:
+        raise LicenseError(
+            "No pude contactar el servidor de licencias. "
+            "Revisá internet e intentá de nuevo."
+        )
+    if data.get("ok"):
+        return (
+            "Si hay una suscripción activa con ese email, "
+            "te reenviamos la clave. Revisá tu correo (y spam)."
+        )
+    message = str(data.get("error") or "").strip()
+    raise LicenseError(message or "No pude restaurar la compra.")
+
+
 def status_markdown() -> str:
     ent = current_entitlement()
     lines = [f"**Estado:** {ent.label}"]
     if ent.email:
         lines.append(f"**Email:** {ent.email}")
+    if ent.subscription_state == STATE_ACTIVE and ent.plan == PLAN_PREMIUM:
+        lines.append("Suscripción **activa**. Premium funciona sin internet hasta el vencimiento.")
+    if ent.subscription_state == STATE_PENDING:
+        lines.append(
+            "Renovación **pendiente**. Seguís en Premium unos días de gracia "
+            "mientras Mercado Pago cobra el mes. Si no se acredita, volvés a Gratis "
+            "y tus archivos no se tocan."
+        )
+    if ent.subscription_state == STATE_EXPIRED:
+        lines.append(
+            "La suscripción **venció**. Volviste a Gratis. "
+            "Tus canciones, voces y exportaciones siguen en esta Mac. "
+            "Renová o restaurá la compra con el email de Mercado Pago."
+        )
     if ent.plan == PLAN_TRIAL:
         lines.append(
             f"Te quedan **{ent.trial_days_left}** día"
             f"{'s' if ent.trial_days_left != 1 else ''} de prueba Premium."
         )
-    if ent.plan == PLAN_FREE:
+    if ent.plan == PLAN_FREE and ent.subscription_state != STATE_EXPIRED:
+        left = remaining_separations_today()
+        lines.append(
+            f"Hoy te quedan **{left}** de {FREE_DAILY_SEPARATIONS} separaciones. "
+            f"Tope: {FREE_MAX_SECONDS // 60} minutos, exportación MP3."
+        )
+    elif ent.plan == PLAN_FREE:
         left = remaining_separations_today()
         lines.append(
             f"Hoy te quedan **{left}** de {FREE_DAILY_SEPARATIONS} separaciones. "
@@ -588,6 +815,7 @@ def status_markdown() -> str:
         )
     lines.append(
         "La licencia se guarda en esta Mac y se valida sin internet. "
+        "Si hay red, la app renueva la clave sola. "
         "Las actualizaciones no la borran."
     )
     return "\n\n".join(lines)

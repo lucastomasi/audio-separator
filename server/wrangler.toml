@@ -1,0 +1,29 @@
+name = "audio-separator"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "none"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "audio-separator"
+database_id = "REEMPLAZAR_CON_EL_ID_DE_D1"
+migrations_dir = "migrations"
+
+[vars]
+# Precio fijo en ARS equivalente a USD 5. Actualizalo cuando cambie el dólar:
+#   1. Editá PREMIUM_ARS_AMOUNT
+#   2. npx wrangler deploy
+# Ver docs/VENDER.md
+PREMIUM_ARS_AMOUNT = "8250"
+PREMIUM_USD_LABEL = "5"
+GRACE_DAYS = "5"
+PUBLIC_BASE_URL = "https://audio-separator.lucas-tomasi.workers.dev"
+DOWNLOAD_URL = "https://github.com/lucastomasi/audio-separator/releases/latest/download/Audio-Separator-macOS-Intel.dmg"
+RESEND_FROM = "Audio Separator <licencias@tudominio.com>"
+CONTACT_EMAIL = "hola@tudominio.com"
+MP_MANAGE_URL = "https://www.mercadopago.com.ar/subscriptions"

@@ -62,3 +62,9 @@ build/
 *$py.class
 *.so
 .pytest_cache/
+
+# License server
+server/node_modules/
+server/.wrangler/
+server/.dev.vars
+.dev.vars
