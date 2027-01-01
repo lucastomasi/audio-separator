@@ -183,6 +183,7 @@ class GuiHeadlessCopyTests(unittest.TestCase):
             "3 Convertir",
             "4 Unir",
             "Cambiar letra",
+            "Generar canción",
             "Acordes",
             "Entrenar",
             "Ajustes",

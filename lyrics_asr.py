@@ -287,6 +287,35 @@ def transcribe_vocal(
     if _vocal_rms(audio_path) < 0.004:
         raise ValueError(NO_VOCALS)
     if not asr_ready():
+        try:
+            import voicestudio
+
+            if voicestudio.enabled():
+                text = voicestudio.transcribe(
+                    audio_path, language=None if not language or language == "auto" else language
+                )
+                lines = []
+                for raw in str(text or "").splitlines() or [text]:
+                    line = _SPACE.sub(" ", str(raw or "")).strip()
+                    if line:
+                        lines.append(
+                            {"text": line, "start": 0.0, "end": 0.05, "words": []}
+                        )
+                if not lines:
+                    raise ValueError(NO_VOCALS)
+                payload = {
+                    "source": os.path.abspath(audio_path),
+                    "sha256": file_sha256(audio_path),
+                    "language": language or "es",
+                    "lines": lines,
+                    "engine": "voicestudio",
+                }
+                save_cached_transcript(audio_path, payload)
+                return payload
+        except ValueError:
+            raise
+        except Exception:
+            pass
         raise ValueError(MISSING_ASR)
     try:
         from faster_whisper import WhisperModel

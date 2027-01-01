@@ -109,8 +109,22 @@ from app_jobs import (
     buy_premium_job,
     dismiss_welcome_job,
     refresh_license_chrome,
+    save_voicestudio_job,
+    probe_voicestudio_job,
+    save_autograpp_job,
+    autograpp_file_job,
+    autograpp_lyrics_job,
     _gradio_path,
     _install_status_line,
+)
+from song_jobs import (
+    GEN_LABEL,
+    INSTALL_LABEL,
+    LANGUAGES as SONG_LANGUAGES,
+    install_song_job,
+    lock_song_button,
+    lock_song_install_button,
+    song_job,
 )
 
 APP_THEME = gr.themes.Soft(
@@ -1035,6 +1049,94 @@ def get_gui():
                                 open_lyric_btn = gr.Button(
                                     "Abrir carpeta", variant="secondary"
                                 )
+                                lyric_autograpp_btn = gr.Button(
+                                    "Registrar autoría en Autograpp",
+                                    variant="secondary",
+                                )
+
+            with gr.Tab("Generar canción", id="generar"):
+                with gr.Group(elem_classes=["step"]):
+                    gr.Markdown("Generar canción", elem_classes=["panel-title"])
+                    song_upsell = gr.Markdown(
+                        "",
+                        elem_classes=["upsell-card"],
+                    )
+                    gr.Markdown(
+                        "Crea una canción nueva a partir de una descripción, "
+                        "en este Mac, con ACE-Step 1.5 en CPU. Tarda varios "
+                        "minutos y usa mucha memoria (16 GB recomendados). "
+                        "La primera vez pulsá Instalar generador en "
+                        "Ajustes → Instalación. Después genera sin internet.",
+                        elem_classes=["hint", "panel-subtitle"],
+                    )
+                    with gr.Row(
+                        elem_classes=["desk-split"], equal_height=False
+                    ):
+                        with gr.Column(
+                            scale=6,
+                            min_width=280,
+                            elem_classes=["desk-pane", "desk-controls"],
+                        ):
+                            song_caption = gr.Textbox(
+                                label="Descripción (estilo, instrumentos, voz, ánimo)",
+                                placeholder="rock alternativo, guitarras, voz femenina, enérgico",
+                                lines=2,
+                                max_lines=4,
+                            )
+                            song_lyrics = gr.Textbox(
+                                label="Letra (opcional)",
+                                placeholder="[verse]\n...\n[chorus]\n...",
+                                lines=6,
+                                max_lines=16,
+                            )
+                            with gr.Row(elem_classes=["field-row"]):
+                                song_instrumental = gr.Checkbox(
+                                    label="Instrumental (sin voz)", value=False
+                                )
+                                song_duration = gr.Slider(
+                                    10,
+                                    120,
+                                    value=30,
+                                    step=5,
+                                    label="Duración (segundos)",
+                                )
+                            with gr.Accordion("Opciones avanzadas", open=False):
+                                with gr.Row(elem_classes=["field-row"]):
+                                    song_bpm = gr.Number(
+                                        label="BPM (0 = automático)",
+                                        value=0,
+                                        precision=0,
+                                    )
+                                    song_seed = gr.Number(
+                                        label="Semilla (-1 = al azar)",
+                                        value=-1,
+                                        precision=0,
+                                    )
+                                    song_language = gr.Dropdown(
+                                        label="Idioma de la voz",
+                                        choices=SONG_LANGUAGES,
+                                        value="unknown",
+                                    )
+                            song_btn = gr.Button(
+                                GEN_LABEL,
+                                variant="primary",
+                                elem_id="song-btn",
+                            )
+                        with gr.Column(
+                            scale=6,
+                            min_width=280,
+                            elem_classes=["desk-pane", "desk-results"],
+                        ):
+                            song_audio = out_audio("Canción")
+                            song_file = out_file("Canción en Descargas")
+                            with gr.Row(elem_classes=["action-row"]):
+                                open_gen_btn = gr.Button(
+                                    "Abrir carpeta", variant="secondary"
+                                )
+                                song_autograpp_btn = gr.Button(
+                                    "Registrar autoría en Autograpp",
+                                    variant="secondary",
+                                )
 
             with gr.Tab("Acordes", id="acordes"):
                 with gr.Group(elem_classes=["step"]):
@@ -1269,6 +1371,85 @@ def get_gui():
                                         lines=4,
                                         max_lines=8,
                                     )
+                                    gr.Markdown(
+                                        "Generador de canciones",
+                                        elem_classes=["panel-title"],
+                                    )
+                                    gr.Markdown(
+                                        "Una vez, con internet: motor ACE-Step 1.5 y sus modelos "
+                                        "(varios GB). Después Generar canción funciona sin internet.",
+                                        elem_classes=["hint"],
+                                    )
+                                    with gr.Row(elem_classes=["action-row"]):
+                                        song_install_btn = gr.Button(
+                                            INSTALL_LABEL,
+                                            variant="secondary",
+                                            elem_id="song-install-btn",
+                                        )
+                                    song_install_log = gr.Textbox(
+                                        label="Registro del generador",
+                                        interactive=False,
+                                        lines=3,
+                                        max_lines=6,
+                                    )
+                    with gr.Tab("VoiceStudio"):
+                        with gr.Group(elem_classes=["step"]):
+                            gr.Markdown("VoiceStudio", elem_classes=["panel-title"])
+                            voicestudio_status = gr.Markdown(
+                                "",
+                                elem_id="voicestudio-status",
+                            )
+                            gr.Markdown(
+                                "Opcional, **solo uso personal**. OmniVoice en español "
+                                "no es comercial. Apagado por defecto. Los motores locales "
+                                "siguen siendo el predeterminado. La URL cambia seguido; "
+                                "la clave se guarda en esta Mac y no se muestra.",
+                                elem_classes=["hint"],
+                            )
+                            voicestudio_enabled = gr.Checkbox(
+                                False,
+                                label="Usar VoiceStudio cuando esté configurado",
+                            )
+                            voicestudio_url = gr.Textbox(
+                                label="URL del servidor",
+                                placeholder="https://…",
+                                lines=1,
+                            )
+                            voicestudio_key = gr.Textbox(
+                                label="Clave API",
+                                placeholder="Bearer …",
+                                type="password",
+                                lines=1,
+                            )
+                            with gr.Row(elem_classes=["action-row"]):
+                                voicestudio_save_btn = gr.Button(
+                                    "Guardar VoiceStudio",
+                                    variant="secondary",
+                                )
+                                voicestudio_probe_btn = gr.Button(
+                                    "Probar conexión",
+                                    variant="secondary",
+                                )
+                    with gr.Tab("Autograpp"):
+                        with gr.Group(elem_classes=["step"]):
+                            gr.Markdown("Autograpp", elem_classes=["panel-title"])
+                            gr.Markdown(
+                                "Opcional y Premium. Calcula la huella SHA-256 en esta Mac "
+                                "y manda solo el hash y metadatos. El archivo no se sube. "
+                                "El sello se firma en autogr.app. La clave agr_… se guarda local.",
+                                elem_classes=["hint"],
+                            )
+                            autograpp_key = gr.Textbox(
+                                label="Clave Autograpp",
+                                placeholder="agr_…",
+                                type="password",
+                                lines=1,
+                            )
+                            with gr.Row(elem_classes=["action-row"]):
+                                autograpp_save_btn = gr.Button(
+                                    "Guardar Autograpp",
+                                    variant="secondary",
+                                )
                     with gr.Tab("Biblioteca"):
                         with gr.Group(elem_classes=["step"]):
                             gr.Markdown("Biblioteca de soporte", elem_classes=["panel-title"])
@@ -1461,6 +1642,63 @@ def get_gui():
         )
         open_lyric_btn.click(
             _open_folder,
+            outputs=[status],
+        )
+        open_gen_btn.click(
+            _open_folder,
+            outputs=[status],
+        )
+        song_lock = song_btn.click(
+            lock_song_button,
+            outputs=[song_btn, status],
+        )
+        song_lock.then(
+            song_job,
+            inputs=[
+                song_caption,
+                song_lyrics,
+                song_instrumental,
+                song_duration,
+                song_bpm,
+                song_seed,
+                song_language,
+            ],
+            outputs=[song_audio, song_file, status, song_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        song_install_lock = song_install_btn.click(
+            lock_song_install_button,
+            outputs=[song_install_btn, status],
+        )
+        song_install_lock.then(
+            install_song_job,
+            outputs=[status, song_install_log, song_install_btn, song_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        voicestudio_save_btn.click(
+            save_voicestudio_job,
+            inputs=[voicestudio_enabled, voicestudio_url, voicestudio_key],
+            outputs=[voicestudio_status, status],
+        )
+        voicestudio_probe_btn.click(
+            probe_voicestudio_job,
+            outputs=[status],
+        )
+        autograpp_save_btn.click(
+            save_autograpp_job,
+            inputs=[autograpp_key],
+            outputs=[status],
+        )
+        song_autograpp_btn.click(
+            autograpp_file_job,
+            inputs=[song_file, song_caption],
+            outputs=[status],
+        )
+        lyric_autograpp_btn.click(
+            autograpp_lyrics_job,
+            inputs=[lyric_text],
             outputs=[status],
         )
         nueva_btn.click(
@@ -1820,10 +2058,26 @@ def get_gui():
                 lyric_upsell,
                 train_upsell,
                 batch_upsell,
+                song_upsell,
                 license_status,
                 about_copy,
                 free_limits_hint,
             ],
+        )
+
+        def _voicestudio_boot():
+            import voicestudio
+
+            data = voicestudio.load_settings()
+            return (
+                voicestudio.status_markdown(),
+                bool(data.get("enabled")),
+                data.get("url") or "",
+            )
+
+        app.load(
+            _voicestudio_boot,
+            outputs=[voicestudio_status, voicestudio_enabled, voicestudio_url],
         )
         chords_lock = chords_btn.click(
             lock_chords_button,
@@ -1964,6 +2218,7 @@ def get_gui():
                 lyric_upsell,
                 train_upsell,
                 batch_upsell,
+                song_upsell,
                 license_status,
                 about_copy,
                 free_limits_hint,
@@ -1983,6 +2238,7 @@ def get_gui():
                 lyric_upsell,
                 train_upsell,
                 batch_upsell,
+                song_upsell,
                 license_status,
                 about_copy,
                 free_limits_hint,

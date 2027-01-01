@@ -7,7 +7,7 @@ import subprocess
 from app_env import data_dir, package_dir
 
 _ROLE_SUFFIXES = frozenset(
-    {"voz", "instrumental", "unir", "rvc", "video", "acordes", "portada", "letra"}
+    {"voz", "instrumental", "unir", "rvc", "video", "acordes", "portada", "letra", "cancion"}
 )
 _UNSAFE_NAME = re.compile(r"[^\w\s.-]+", flags=re.UNICODE)
 _SPACE_RUN = re.compile(r"[\s_]+")

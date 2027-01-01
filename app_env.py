@@ -81,6 +81,22 @@ def vc_root() -> str:
     return os.path.join(home(), "third_party", "vc")
 
 
+def ace_python() -> str:
+    override = os.environ.get("AUDIO_SEPARATOR_ACE_PYTHON")
+    if override:
+        return override
+    return os.path.join(home(), ".venv-ace", "bin", "python")
+
+
+def ace_root() -> str:
+    return os.path.join(home(), "third_party", "ace")
+
+
+def ace_checkpoints_dir() -> str:
+    """ACE-Step weights live in user data, next to the other model weights."""
+    return os.path.join(data_dir(), "library", "models", "ace-step")
+
+
 def path_is_writable(path: str) -> bool:
     """True when we can create files in *path* (repo checkout, not /Applications)."""
     if not path:

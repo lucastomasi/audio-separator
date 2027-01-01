@@ -44,12 +44,13 @@ _CODE_FILES = frozenset(BUNDLE_PY) | {
     "convert_rvc.sh",
     "requirements-macos.txt",
     "requirements-vc.txt",
+    "requirements-ace.txt",
     "requirements.txt",
     "test.mp3",
     "NOTICE.md",
     "LICENSE",
 }
-_CODE_DIRS = ("pwa/", "scripts/", "third_party/vc/")
+_CODE_DIRS = ("pwa/", "scripts/", "third_party/vc/", "third_party/ace/")
 _PRESERVE_PREFIXES = (
     "mdx_models/",
     "library/",

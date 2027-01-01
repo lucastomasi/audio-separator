@@ -19,6 +19,8 @@ La primera vez arranca una **prueba de 7 días** de Premium. Después queda el p
 | Convertir voz (RVC) | No | Sí |
 | Entrenar RVC | No | Sí |
 | Cambiar letra | No | Sí |
+| Generar canción | No | Sí |
+| Registrar autoría en Autograpp | No | Sí |
 | Voz principal / quitar reverb | No | Sí |
 | Varias canciones a la vez | No | Sí |
 
@@ -107,6 +109,12 @@ Cerrar la ventana no corta un train ya largado. No relances el mismo nombre si s
 **Ajustes → Actualizaciones:** Buscar actualizaciones y Actualizar app. En un clone usa git; en el `.app` copia solo el código y deja modelos, venvs y biblioteca. Después hay que cerrar y volver a abrir. La licencia en Application Support no se toca.
 
 **Ajustes → Acerca de:** versión, estado de licencia y créditos de los modelos.
+
+**Ajustes → VoiceStudio:** motor remoto opcional, apagado por defecto, **solo uso personal** (OmniVoice no es comercial). URL y clave se guardan en esta Mac.
+
+**Ajustes → Autograpp:** clave opt-in. **Registrar autoría en Autograpp** hashea el archivo o la letra en esta Mac y abre el enlace para firmar. El audio no se sube.
+
+**Generar canción:** Premium. Primera vez: Ajustes → Instalación → Instalar generador (ACE-Step, varios GB). Después corre sin internet.
 
 ## Desarrollo (manual, equivalente al .app)
 

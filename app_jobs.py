@@ -1741,6 +1741,7 @@ def refresh_license_chrome():
         licensing.upsell_markdown(licensing.FEATURE_LYRIC),
         licensing.upsell_markdown(licensing.FEATURE_TRAIN),
         licensing.upsell_markdown(licensing.FEATURE_BATCH),
+        licensing.upsell_markdown(licensing.FEATURE_SONG),
         licensing.status_markdown(),
         licensing.about_markdown(),
         "" if premium else licensing.limits_markdown(),
@@ -1927,6 +1928,79 @@ def test_trained_voice_job(model_path, sample_audio=None, progress=gr.Progress()
         preview_only=True,
         preset="fiel",
         progress=progress,
+    )
+
+
+def save_voicestudio_job(enabled, url, api_key):
+    import voicestudio
+
+    voicestudio.save_settings(enabled=bool(enabled), url=url, api_key=api_key)
+    return voicestudio.status_markdown(), _ok("VoiceStudio guardado en esta Mac.")
+
+
+def probe_voicestudio_job():
+    import voicestudio
+
+    try:
+        payload = voicestudio.health()
+    except Exception as error:
+        return _err("probe_voicestudio_job", error, "VoiceStudio no respondió.")
+    detail = ""
+    if isinstance(payload, dict):
+        detail = str(payload.get("status") or payload.get("ok") or "ok")
+    return _ok(f"VoiceStudio respondió ({detail}). Solo uso personal.")
+
+
+def save_autograpp_job(api_key):
+    import autograpp
+
+    autograpp.save_settings(api_key=api_key)
+    if autograpp.load_settings().get("api_key"):
+        return _ok("Clave de Autograpp guardada en esta Mac. El archivo no se sube.")
+    return _ok("Autograpp queda opt-in: pegá la clave agr_… cuando quieras registrar.")
+
+
+def autograpp_file_job(path, titulo=""):
+    blocked = _premium_block("autograpp")
+    if blocked:
+        return status_update(KIND_ERROR, blocked)
+    import autograpp
+
+    try:
+        result = autograpp.register_file(
+            _gradio_path(path) or path, titulo=titulo or "", open_browser=True
+        )
+    except Exception as error:
+        return _err(
+            "autograpp_file_job",
+            error,
+            "No se pudo preparar el registro en Autograpp.",
+        )
+    url = result.get("url") or ""
+    digest = result.get("sha256") or ""
+    note = f"Huella lista ({digest[:12]}…). El archivo no salió de esta Mac."
+    if url:
+        note += " Abrí el enlace de Autograpp para firmar."
+    return _ok(note)
+
+
+def autograpp_lyrics_job(text, titulo=""):
+    blocked = _premium_block("autograpp")
+    if blocked:
+        return status_update(KIND_ERROR, blocked)
+    import autograpp
+
+    try:
+        result = autograpp.register_lyrics(text, titulo=titulo or "Letra", open_browser=True)
+    except Exception as error:
+        return _err(
+            "autograpp_lyrics_job",
+            error,
+            "No se pudo preparar el registro de la letra.",
+        )
+    digest = result.get("sha256") or ""
+    return _ok(
+        f"Huella de la letra lista ({digest[:12]}…). Firmá en Autograpp para el sello."
     )
 
 

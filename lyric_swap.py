@@ -306,7 +306,14 @@ def swap_lyrics(
     mode_key = (mode or "zero-shot").lower()
     use_rvc = "rvc" in mode_key or "biblioteca" in mode_key
     needs_tts = any(not unchanged for _line, _start, _end, unchanged in assigned)
-    if needs_tts:
+    remote = False
+    try:
+        import voicestudio
+
+        remote = voicestudio.enabled()
+    except Exception:
+        remote = False
+    if needs_tts and not remote:
         if use_rvc and not tts_clone.piper_ready():
             raise ValueError(tts_clone.MISSING_TTS)
         if not use_rvc and not tts_clone.chatterbox_ready() and not tts_clone._hf_token():
@@ -329,13 +336,28 @@ def swap_lyrics(
             raise_if_cancelled()
         except ImportError:
             pass
-        tts_clone.synthesize_line(
-            line,
-            mode="piper" if use_rvc else "chatterbox",
-            ref_audio_path=ref,
-            language=language or "es",
-            out_path=raw,
-        )
+        used_remote = False
+        if remote:
+            try:
+                import voicestudio
+
+                if use_rvc:
+                    voicestudio.speak(line, raw, language=language or "es")
+                elif ref:
+                    voicestudio.clone(line, ref, raw, language=language or "es")
+                else:
+                    voicestudio.speak(line, raw, language=language or "es")
+                used_remote = True
+            except Exception:
+                used_remote = False
+        if not used_remote:
+            tts_clone.synthesize_line(
+                line,
+                mode="piper" if use_rvc else "chatterbox",
+                ref_audio_path=ref,
+                language=language or "es",
+                out_path=raw,
+            )
         fit_duration(raw, fitted, max(0.08, end - start))
         clips.append((fitted, start, end, False))
     inst_dur = float(audio_io.get_duration(filename=inst))
