@@ -88,6 +88,12 @@ from app_jobs import (
     chords_job,
     lock_lyric_button,
     lyric_job,
+    preview_lyric_original_job,
+    preview_lyric_new_job,
+    regenerate_lyric_line_job,
+    keep_lyric_line_job,
+    undo_lyric_line_job,
+    lyric_quick_train_job,
     lock_tts_install_button,
     install_tts_job,
     tts_status_text,
@@ -912,7 +918,8 @@ def get_gui():
                         elem_classes=["upsell-card"],
                     )
                     gr.Markdown(
-                        "Nueva letra sobre la base original, con la voz clonada o un modelo RVC.",
+                        "La frase editada se canta sobre la melodía y el ritmo originales. "
+                        "Las líneas que no cambian conservan la voz original.",
                         elem_classes=["hint", "panel-subtitle"],
                     )
                     lyric_tts_status = gr.Markdown(
@@ -966,6 +973,15 @@ def get_gui():
                                 value=_rvc_value,
                                 filterable=True,
                                 elem_classes=["model-search"],
+                            )
+                            lyric_quick_train_btn = gr.Button(
+                                "Entrenar voz de esta canción",
+                                variant="secondary",
+                            )
+                            gr.Markdown(
+                                "Si no tenés un modelo RVC de este cantante, entrená uno rápido "
+                                "con la voz separada. En Intel tarda; después elegí modo RVC.",
+                                elem_classes=["hint"],
                             )
                         with gr.Column(
                             scale=6,
@@ -1045,6 +1061,32 @@ def get_gui():
                                 lyric_voice_out = out_audio("Voz nueva")
                                 lyric_final_out = out_audio("Canción final")
                             lyric_file = out_file("Archivo descargable")
+                            with gr.Accordion("Frase por frase", open=False):
+                                lyric_line = gr.Number(
+                                    value=1,
+                                    precision=0,
+                                    label="Número de frase",
+                                )
+                                with gr.Row(elem_classes=["field-row"]):
+                                    lyric_preview_orig = out_audio("Original")
+                                    lyric_preview_new = out_audio("Nueva")
+                                with gr.Row(elem_classes=["action-row"]):
+                                    lyric_ab_orig_btn = gr.Button(
+                                        "Escuchar original", variant="secondary"
+                                    )
+                                    lyric_ab_new_btn = gr.Button(
+                                        "Escuchar nueva", variant="secondary"
+                                    )
+                                with gr.Row(elem_classes=["action-row"]):
+                                    lyric_regen_btn = gr.Button(
+                                        "Regenerar esta frase", variant="secondary"
+                                    )
+                                    lyric_keep_btn = gr.Button(
+                                        "Dejar original", variant="secondary"
+                                    )
+                                    lyric_undo_btn = gr.Button(
+                                        "Deshacer frase", variant="secondary"
+                                    )
                             with gr.Row(elem_classes=["action-row"]):
                                 open_lyric_btn = gr.Button(
                                     "Abrir carpeta", variant="secondary"
@@ -2352,6 +2394,53 @@ def get_gui():
             _cancel_jobs,
             outputs=[status],
             cancels=[lyric_event],
+        )
+        lyric_ab_orig_btn.click(
+            preview_lyric_original_job,
+            inputs=[lyric_line],
+            outputs=[lyric_preview_orig, status],
+            show_progress="minimal",
+        )
+        lyric_ab_new_btn.click(
+            preview_lyric_new_job,
+            inputs=[lyric_line],
+            outputs=[lyric_preview_new, status],
+            show_progress="minimal",
+        )
+        lyric_regen_btn.click(
+            regenerate_lyric_line_job,
+            inputs=[
+                lyric_line,
+                lyric_text,
+                lyric_mode,
+                lyric_rvc,
+                lyric_ref,
+                lyric_lang,
+                lyric_melody,
+                lyric_pitch,
+            ],
+            outputs=[lyric_voice_out, lyric_final_out, lyric_file, status],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        lyric_keep_btn.click(
+            keep_lyric_line_job,
+            inputs=[lyric_line],
+            outputs=[lyric_voice_out, lyric_final_out, lyric_file, status],
+            show_progress="minimal",
+        )
+        lyric_undo_btn.click(
+            undo_lyric_line_job,
+            inputs=[lyric_line],
+            outputs=[lyric_voice_out, lyric_final_out, lyric_file, status],
+            show_progress="minimal",
+        )
+        lyric_quick_train_btn.click(
+            lyric_quick_train_job,
+            inputs=[lyric_song, lyric_vocal, lyric_inst],
+            outputs=[lyric_rvc, status],
+            show_progress="full",
+            concurrency_limit=1,
         )
 
     return app

@@ -10,6 +10,8 @@ Los modelos y bibliotecas de terceros **no** son MIT de Lucas Tomasi.
 | FCPE | F0 en Convertir | `torchfcpe` (pesos empaquetados, MIT) |
 | Chatterbox multilingual ONNX q4 | Clon zero-shot | `onnx-community/chatterbox-multilingual-ONNX` (MIT) |
 | Piper es_AR daniela | TTS de respaldo | `rhasspy/piper-voices` (MIT) |
+| faster-whisper tiny / small / medium | Letra original (Cambiar letra) | `Systran/faster-whisper-*` (MIT). small es el predeterminado; medium es opcional. |
+| Alineación canto (DSP propio) | Melodía y ritmo de la frase original | numpy/scipy/pedalboard. Sin pesos extra. |
 | UVR MDX ONNX | Separar | TRvlvr `all_public_uvr_models` (gratis, GitHub Releases) |
 | yt-dlp | YouTube | yt-dlp |
 | ACE-Step 1.5 (opcional) | Generar canción | ACE-Music/ACE-Step-1.5 (MIT). Pesos `ACE-Step/Ace-Step1.5`. No van en el zip. |

@@ -114,6 +114,8 @@ Cerrar la ventana no corta un train ya largado. No relances el mismo nombre si s
 
 **Ajustes → Autograpp:** clave opt-in. **Registrar autoría en Autograpp** hashea el archivo o la letra en esta Mac y abre el enlace para firmar. El audio no se sube.
 
+**Cambiar letra:** Premium. Transcribí la letra (faster-whisper small; medium es opcional), editá solo las frases que quieras, y la app canta esas líneas sobre la melodía original. Las frases iguales quedan con la voz original. Si no hay modelo RVC del cantante, **Entrenar voz de esta canción** arma un modelo rápido con la voz separada.
+
 **Generar canción:** Premium. Primera vez: Ajustes → Instalación → Instalar generador (ACE-Step, varios GB). Después corre sin internet.
 
 ## Desarrollo (manual, equivalente al .app)
