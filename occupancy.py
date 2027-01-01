@@ -16,6 +16,7 @@ HOLD_CONVERT = "convert"
 HOLD_CHORDS = "chords"
 HOLD_LYRIC = "lyric"
 HOLD_SONG = "song"
+HOLD_YOUTUBE = "youtube"
 
 MSG_TRAIN = "Hay un entrenamiento en curso. Convertir está bloqueado."
 MSG_CONVERT = "Hay una conversión en curso. Esperá a que termine."
@@ -23,6 +24,7 @@ MSG_UVR = "Se está separando audio. Esperá a que termine."
 MSG_CHORDS = "Se están estimando acordes. Esperá a que termine."
 MSG_LYRIC = "Se está cambiando la letra. Esperá a que termine."
 MSG_SONG = "Se está generando una canción. Esperá a que termine."
+MSG_YOUTUBE = "Se está descargando de YouTube. Esperá a que termine."
 
 _MESSAGES = {
     HOLD_TRAIN: MSG_TRAIN,
@@ -31,6 +33,7 @@ _MESSAGES = {
     HOLD_CHORDS: MSG_CHORDS,
     HOLD_LYRIC: MSG_LYRIC,
     HOLD_SONG: MSG_SONG,
+    HOLD_YOUTUBE: MSG_YOUTUBE,
 }
 
 MSG_CANCELLED = "Cancelado."
@@ -74,6 +77,13 @@ def blocked_message(occ: Occupancy | None) -> str:
     if occ is None:
         return MSG_TRAIN
     return _MESSAGES.get(occ.holder, MSG_TRAIN)
+
+
+def is_busy_error(exc: BaseException) -> bool:
+    if not isinstance(exc, ValueError):
+        return False
+    text = str(exc).strip()
+    return text in _MESSAGES.values() or text == MSG_CANCELLED
 
 
 def _pid_alive(pid: int) -> bool:
@@ -323,6 +333,12 @@ def cancel_current(timeout: float = 2.0) -> bool:
             from vc_runner import stop_vc_worker
 
             stop_vc_worker()
+        except Exception:
+            pass
+        try:
+            from ace_runner import stop_song_worker
+
+            stop_song_worker()
         except Exception:
             pass
         return True

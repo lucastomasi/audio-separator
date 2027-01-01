@@ -104,6 +104,19 @@ def manifest_response(request):
     )
 
 
+def job_progress_response(request):
+    """Live job bar. Token-gated like the rest of the local app."""
+    import app as audio_app
+    from job_progress import reconnect_snapshot
+
+    if audio_app.auth_dependency(request) != "local":
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return JSONResponse(
+        reconnect_snapshot(),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def install(app):
     """Serve /pwa, /sw.js, and the touch icon, and tag the HTML response."""
     if getattr(app, "_audio_separator_pwa", False):
@@ -131,6 +144,9 @@ def install(app):
         Route("/pwa/manifest.webmanifest", manifest_response, methods=["GET"]),
     )
     app.router.routes.insert(0, Route("/sw.js", service_worker, methods=["GET"]))
+    app.router.routes.insert(
+        0, Route("/job-progress", job_progress_response, methods=["GET"])
+    )
     app.router.routes.insert(
         0, Route("/apple-touch-icon-precomposed.png", apple_touch, methods=["GET"])
     )

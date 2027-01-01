@@ -1,6 +1,8 @@
 /* Premium shell polish. Gradio owns the widgets; this keeps chrome honest. */
 (function () {
   var scheduled = false;
+  var booting = false;
+  var lastBoot = 0;
 
   function syncScheme() {
     var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -257,21 +259,30 @@
   }
 
   function boot() {
-    document.documentElement.classList.add("as-premium");
-    syncScheme();
-    unlockWelcome();
-    unlockTitles();
-    revealTabs();
-    placeLicense();
-    collapseWelcome();
-    polishDropzones();
-    markEmptyOutputs();
-    quietGradioChips();
-    ensureScrollable();
+    if (booting) return;
+    var now = Date.now();
+    if (now - lastBoot < 120) return;
+    booting = true;
+    lastBoot = now;
+    try {
+      document.documentElement.classList.add("as-premium");
+      syncScheme();
+      unlockWelcome();
+      unlockTitles();
+      revealTabs();
+      placeLicense();
+      collapseWelcome();
+      polishDropzones();
+      markEmptyOutputs();
+      quietGradioChips();
+      ensureScrollable();
+    } finally {
+      booting = false;
+    }
   }
 
   function schedule() {
-    if (scheduled) return;
+    if (scheduled || booting) return;
     scheduled = true;
     window.requestAnimationFrame(function () {
       scheduled = false;
@@ -279,11 +290,67 @@
     });
   }
 
+  function token() {
+    var match = document.cookie.match(/(?:^|; )as_token=([^;]+)/);
+    if (match) return decodeURIComponent(match[1]);
+    return new URLSearchParams(window.location.search).get("access_token") || "";
+  }
+
+  function paintStatus(data) {
+    var bar = document.getElementById("job-status");
+    if (!bar || !data) return;
+    var text = data.message || "";
+    var running = !!data.running;
+    if (running && text) {
+      var target = bar.querySelector("p") || bar;
+      if ((target.textContent || "").trim() !== text) {
+        target.textContent = text;
+      }
+      bar.classList.add("is-run");
+      bar.classList.remove("is-idle", "is-ok", "is-error");
+      bar.setAttribute("data-running", "1");
+    } else {
+      bar.removeAttribute("data-running");
+    }
+    var toast = document.getElementById("job-toast");
+    if (toast) {
+      var note = data.toast || "";
+      toast.textContent = note;
+      toast.classList.toggle("is-on", !!note);
+    }
+    var cancel = document.getElementById("job-cancel-btn");
+    if (cancel) {
+      cancel.style.display = running ? "" : "none";
+    }
+  }
+
+  function pollProgress() {
+    var headers = {};
+    var tok = token();
+    if (tok) headers["x-audio-separator-token"] = tok;
+    fetch("/job-progress", { headers: headers, credentials: "same-origin" })
+      .then(function (res) {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then(function (data) {
+        if (data) paintStatus(data);
+      })
+      .catch(function () {});
+  }
+
   boot();
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncScheme);
-  var obs = new MutationObserver(schedule);
+  var obs = new MutationObserver(function () {
+    if (booting) return;
+    schedule();
+  });
   obs.observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener("load", boot);
   window.addEventListener("resize", schedule);
-  window.setInterval(boot, 800);
+  window.setInterval(function () {
+    if (!booting) boot();
+  }, 4000);
+  pollProgress();
+  window.setInterval(pollProgress, 1000);
 })();

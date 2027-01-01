@@ -17,6 +17,8 @@ class OccupancyTests(unittest.TestCase):
         )
         self.patch_data.start()
         self.addCleanup(self.patch_data.stop)
+        occupancy.clear_cancel()
+        self.addCleanup(occupancy.clear_cancel)
 
     def test_acquire_and_snapshot(self):
         with mock.patch.object(occupancy, "_ps_commands", return_value=""):
@@ -94,6 +96,14 @@ class OccupancyTests(unittest.TestCase):
         self.assertTrue(occupancy.is_cancelled())
         occupancy.release(occupancy.HOLD_UVR)
         occupancy.clear_cancel()
+
+    def test_youtube_blocks_separate(self):
+        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
+            occupancy.acquire(occupancy.HOLD_YOUTUBE)
+            with self.assertRaises(ValueError) as ctx:
+                occupancy.acquire(occupancy.HOLD_UVR)
+        self.assertIn("YouTube", str(ctx.exception))
+        occupancy.release(occupancy.HOLD_YOUTUBE)
 
     def test_idle_infer_worker_is_not_busy_convert(self):
         """Warm or leftover infer_worker.py must not block Separar/Entrenar."""
