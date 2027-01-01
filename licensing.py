@@ -55,6 +55,8 @@ FEATURE_BEST_MODELS = "best_models"
 FEATURE_LOSSLESS = "lossless"
 FEATURE_LONG_SONG = "long_song"
 FEATURE_DAILY = "daily"
+FEATURE_SONG = "song"
+FEATURE_AUTOGRAPP = "autograpp"
 
 UPSELL = {
     FEATURE_YOUTUBE: (
@@ -93,6 +95,14 @@ UPSELL = {
     FEATURE_DAILY: (
         "Llegaste a las 5 separaciones de hoy en Gratis. "
         "Mañana se renueva, o pasate a Premium para no tener tope."
+    ),
+    FEATURE_SONG: (
+        "Generar canción es Premium. "
+        "Activá la licencia en Ajustes → Licencia, o comprá Premium."
+    ),
+    FEATURE_AUTOGRAPP: (
+        "Registrar autoría en Autograpp es Premium. "
+        "La huella se calcula en esta Mac. Ajustes → Licencia."
     ),
 }
 
@@ -588,9 +598,10 @@ def limits_markdown() -> str:
         "**Gratis:** separar voz e instrumental, recortar, unir, acordes, "
         f"exportar MP3, hasta {FREE_MAX_SECONDS // 60} minutos por canción, "
         f"{FREE_DAILY_SEPARATIONS} separaciones por día.\n\n"
-        "**Premium:** Convertir (RVC), Entrenar, Cambiar letra, YouTube, "
-        "mejores modelos (voz principal y quitar reverb), WAV/FLAC, "
-        "varias canciones a la vez, sin tope de duración ni de cantidad.\n\n"
+        "**Premium:** Convertir (RVC), Entrenar, Cambiar letra, Generar canción, "
+        "YouTube, mejores modelos (voz principal y quitar reverb), WAV/FLAC, "
+        "varias canciones a la vez, registrar autoría en Autograpp, "
+        "sin tope de duración ni de cantidad.\n\n"
         f"**Prueba:** {TRIAL_DAYS} días de Premium en el primer arranque."
     )
 

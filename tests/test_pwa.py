@@ -40,6 +40,7 @@ class InjectTests(unittest.TestCase):
         out = inject_pwa_html(html)
         self.assertIn('content="yes"', out)
         self.assertIn("apple-mobile-web-app-capable", out)
+        self.assertIn("viewport-fit=cover", out)
         self.assertIn("apple-touch-icon", out)
         self.assertIn('href="/pwa/manifest.webmanifest"', out)
         self.assertNotIn('href="/manifest.json"', out)

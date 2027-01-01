@@ -313,6 +313,8 @@ class FreeGatingTests(unittest.TestCase):
         )
         licensing.require_premium(licensing.FEATURE_YOUTUBE)
         licensing.require_premium(licensing.FEATURE_LYRIC)
+        licensing.require_premium(licensing.FEATURE_SONG)
+        licensing.require_premium(licensing.FEATURE_AUTOGRAPP)
 
     def test_sound_separate_returns_upsell_instead_of_error_crash(self):
         import uvr_runtime

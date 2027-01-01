@@ -153,6 +153,14 @@ if [[ -d "$ROOT/third_party/vc" ]]; then
   rsync -a --delete --exclude '__pycache__' --exclude '.venv-vc' \
     "$ROOT/third_party/vc/" "$APPDIR/third_party/vc/"
 fi
+# Song generator: installer + worker only. Venv and weights come later
+# with "Instalar generador"; the canned zip does not ship ACE weights.
+cp -f "$ROOT/scripts/ensure_ace_venv.sh" "$APPDIR/scripts/ensure_ace_venv.sh"
+cp -f "$ROOT/requirements-ace.txt" "$APPDIR/requirements-ace.txt"
+chmod +x "$APPDIR/scripts/ensure_ace_venv.sh"
+mkdir -p "$APPDIR/third_party/ace"
+cp -f "$ROOT/third_party/ace/gen_worker.py" "$ROOT/third_party/ace/fetch_models.py" \
+  "$APPDIR/third_party/ace/"
 
 echo "==> Sync site-packages from working project .venv (avoid resolver fights)"
 if [[ ! -x "$VENV/bin/python" ]]; then
