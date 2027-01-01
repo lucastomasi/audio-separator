@@ -117,7 +117,11 @@ gradio-app,
 .gradio-container > .main > .wrap > .column,
 .gradio-container .contain > .column {
   min-height: 0 !important;
+  height: 100% !important;
   max-height: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 
 html,
@@ -526,6 +530,7 @@ div.progress-bar {
   grid-template-columns: var(--as-nav) minmax(0, 1fr) !important;
   grid-template-rows: minmax(0, 1fr) !important;
   gap: 12px !important;
+  align-items: stretch !important;
 }
 
 #main-tabs > .tab-wrapper,
@@ -604,9 +609,12 @@ div.progress-bar {
   overflow-y: auto !important;
   overflow-x: hidden !important;
   min-height: 0 !important;
-  max-height: none !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  align-self: stretch !important;
   padding: 2px 4px 10px 0 !important;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 #main-tabs > .tab-wrapper > .tab-container[role="tablist"] {
@@ -803,6 +811,28 @@ div.progress-bar {
 .step .gr-group,
 .gr-group.step > .styler {
   background: var(--as-surface) !important;
+}
+
+#main-tabs > .tabitem > .column,
+#main-tabs > .tabitem .gr-group,
+#main-tabs > .tabitem .gr-group.step,
+#main-tabs > .tabitem .styler,
+.step,
+.step > .styler,
+.gr-group.step,
+.gr-group.step > .styler {
+  overflow: visible !important;
+  height: auto !important;
+  max-height: none !important;
+  flex-shrink: 0 !important;
+}
+
+#main-tabs > .tabitem .gr-accordion,
+#main-tabs > .tabitem .accordion {
+  flex-shrink: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
 }
 
 /* Compact empty Gradio file/audio shells so the window fits without page scroll */
@@ -1139,8 +1169,9 @@ button.secondary:hover,
 }
 
 #main-tabs > .tabitem {
-  height: auto !important;
-  align-self: start !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  align-self: stretch !important;
 }
 
 #main-tabs > .tabitem > .column,
@@ -1582,6 +1613,8 @@ a[download],
     display: flex !important;
     flex-direction: column !important;
     grid-template-columns: none !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
 
   #main-tabs > .tab-wrapper,
@@ -1590,6 +1623,8 @@ a[download],
     overflow: visible !important;
     padding: 4px !important;
     height: auto !important;
+    max-height: none !important;
+    flex: 0 0 auto !important;
   }
 
   .as-nav-label,
@@ -1622,6 +1657,12 @@ a[download],
   #main-tabs > .tabitem,
   #main-tabs > div:not(.tab-nav):not(:first-child) {
     grid-column: auto !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
   }
 
   .welcome-copy ol {
