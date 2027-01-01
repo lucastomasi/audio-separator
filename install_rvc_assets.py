@@ -80,8 +80,12 @@ def package_uvr_models_dir() -> Path:
 
 def uvr_models_dir() -> Path:
     """Writable UVR folder under app data. Never the package tree."""
-    from app_env import data_dir
+    from app_env import data_dir, models_dir, web_mode
 
+    if web_mode():
+        path = Path(models_dir()) / "uvr"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
     path = Path(data_dir()) / "mdx_models"
     path.mkdir(parents=True, exist_ok=True)
     return path

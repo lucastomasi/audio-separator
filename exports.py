@@ -24,6 +24,12 @@ def is_inside(path, root):
 
 
 def exports_dir():
+    from app_env import data_dir, web_mode
+
+    if web_mode():
+        path = os.path.join(data_dir(), "export")
+        os.makedirs(path, exist_ok=True)
+        return os.path.realpath(path)
     path = os.path.join(os.path.expanduser("~"), "Downloads", "Audio Separator")
     os.makedirs(path, exist_ok=True)
     return os.path.realpath(path)
@@ -31,6 +37,10 @@ def exports_dir():
 
 def pretty_path(path):
     """User-facing path with ~ for the home folder."""
+    from app_env import web_mode
+
+    if web_mode():
+        return "tus archivos online"
     if not path:
         return "~/Downloads/Audio Separator"
     real = os.path.abspath(str(path))

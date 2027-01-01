@@ -22,13 +22,24 @@ def url_button_conf():
     )
 
 
+def _download_buttons():
+    try:
+        from app_env import web_mode
+
+        if web_mode():
+            return ["download"]
+    except Exception:
+        pass
+    return []
+
+
 def audio_conf():
     return gr.Audio(
         label="Canción",
         type="filepath",
         sources=["upload"],
         # No download/share: in pywebview ↓ opens a dead-end player window.
-        buttons=[],
+        buttons=_download_buttons(),
     )
 
 
@@ -38,7 +49,7 @@ def out_audio(label: str):
         label=label,
         type="filepath",
         interactive=False,
-        buttons=[],
+        buttons=_download_buttons(),
     )
 
 
@@ -47,7 +58,7 @@ def out_file(label: str, file_count: str = "single"):
         label=label,
         file_count=file_count,
         interactive=False,
-        buttons=[],
+        buttons=_download_buttons() or [],
     )
 
 

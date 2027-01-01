@@ -27,6 +27,8 @@ export type Env = {
   RESEND_FROM: string;
   CONTACT_EMAIL: string;
   MP_MANAGE_URL: string;
+  ONLINE_APP_URL?: string;
+  MAGIC_SECRET?: string;
 };
 
 type Deps = {
@@ -100,6 +102,7 @@ export async function handleRequest(
       download_url: env.DOWNLOAD_URL,
       contact_email: env.CONTACT_EMAIL,
       manage_url: env.MP_MANAGE_URL,
+      online_url: env.ONLINE_APP_URL || "",
     });
   }
 
@@ -121,6 +124,10 @@ export async function handleRequest(
 
   if (request.method === "POST" && url.pathname === "/license/restore") {
     return restore(request, env, store, now, mail);
+  }
+
+  if (request.method === "POST" && url.pathname === "/online/magic-link") {
+    return magicLink(request, env, store, now);
   }
 
   if (url.pathname.startsWith("/admin/")) {
@@ -405,6 +412,85 @@ async function refresh(
     updated_at: now(),
   });
   return json({ ok: true, key: issued.key, status: row.status });
+}
+
+async function hmacHex(secret: string, payload: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function b64url(bytes: Uint8Array): string {
+  let text = "";
+  bytes.forEach((b) => {
+    text += String.fromCharCode(b);
+  });
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function magicLink(
+  request: Request,
+  env: Env,
+  store: Store,
+  now: () => number,
+): Promise<Response> {
+  if (await rateLimited(store, request, "magic", now())) {
+    return json({ error: "Demasiados intentos. Esperá un minuto." }, 429);
+  }
+  const body = await readJson(request);
+  const email = String(body.email || "")
+    .trim()
+    .toLowerCase();
+  if (!validEmail(email)) return json({ error: "Email inválido." }, 400);
+  const row = await store.getSubscriberByEmail(email);
+  const online = (env.ONLINE_APP_URL || "").replace(/\/$/, "");
+  const secret = env.MAGIC_SECRET || "";
+  if (row?.status === "authorized" && online && secret && env.RESEND_API_KEY) {
+    const py = `{"email":${JSON.stringify(email)},"exp":${now() + 900},"kind":"magic"}`;
+    const packed = b64url(new TextEncoder().encode(py));
+    const mac = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = new Uint8Array(
+      await crypto.subtle.sign("HMAC", mac, new TextEncoder().encode(py)),
+    );
+    const token = `${packed}.${b64url(sig)}`;
+    try {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: env.RESEND_FROM,
+          to: [email],
+          subject: "Tu enlace para Audio Separator online",
+          text:
+            "Hola,\n\nEntrá a Audio Separator online con este enlace (vence en 15 minutos):\n\n" +
+            `${online}/login/magic?token=${encodeURIComponent(token)}\n\n` +
+            "Si no pediste esto, ignorá el mensaje.\n",
+        }),
+      });
+    } catch {
+      logSafe("magic_email_failed", { email: await hashEmail(email) });
+    }
+  }
+  logSafe("magic_requested", { email: await hashEmail(email) });
+  return json({
+    ok: true,
+    message: "Si hay una suscripción activa, mandamos un enlace a ese email.",
+  });
 }
 
 async function restore(

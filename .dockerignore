@@ -1,0 +1,15 @@
+.git
+.venv
+.venv-vc
+.venv-ace
+__pycache__
+*.pyc
+dist
+*.zip
+*.dmg
+.mdx_models/*.onnx
+mdx_models/*.onnx
+library/models
+.cursor
+server/node_modules
+Audio Separator.app

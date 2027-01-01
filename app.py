@@ -181,6 +181,26 @@ BRAND_HTML = """
 </div>
 """
 
+BRAND_HTML_WEB = """
+<div class="brand-lockup">
+  <img class="brand-mark" src="/pwa/icon-192.png" width="46" height="46" alt="">
+  <div class="brand-text">
+    <div class="brand-name">Audio Separator</div>
+    <div class="brand-lede">Separá, cambiá la voz y uní. Online, solo Premium.</div>
+  </div>
+</div>
+"""
+
+
+def _web():
+    from app_env import web_mode
+
+    return web_mode()
+
+
+def _folder_label():
+    return "Descargar zip" if _web() else "Abrir carpeta"
+
 
 def _convert_interactive():
     from occupancy import HOLD_TRAIN, snapshot
@@ -291,7 +311,7 @@ def get_gui():
     ) as app:
         with gr.Row(elem_classes=["app-chrome"]):
             with gr.Column(scale=1, min_width=220):
-                gr.HTML(BRAND_HTML, elem_classes=["app-header"])
+                gr.HTML(BRAND_HTML_WEB if _web() else BRAND_HTML, elem_classes=["app-header"])
             license_badge = gr.Markdown(
                 license_badge_markdown(),
                 elem_classes=["premium-badge"],
@@ -302,15 +322,39 @@ def get_gui():
         )
         with welcome:
             welcome_copy = gr.Markdown(
-                "### Bienvenido a Audio Separator\n\n"
-                "Separá voz e instrumental en esta Mac, sin subir el audio a ningún lado.",
+                (
+                    "### Bienvenido a Audio Separator online\n\n"
+                    "Separá voz e instrumental, convertí y uní. "
+                    "Los archivos se borran a las 24 horas."
+                    if _web()
+                    else (
+                        "### Bienvenido a Audio Separator\n\n"
+                        "Separá voz e instrumental en esta Mac, sin subir el audio a ningún lado."
+                    )
+                ),
                 elem_classes=["welcome-copy"],
             )
+        queue_banner = gr.Markdown(
+            "",
+            visible=_web(),
+            elem_id="queue-banner",
+        )
+        privacy_banner = gr.Markdown(
+            "",
+            visible=_web(),
+            elem_classes=["hint"],
+        )
+        with welcome:
             with gr.Row(elem_classes=["action-row"]):
                 welcome_btn = gr.Button(
                     "Empezar",
                     variant="primary",
                     elem_id="welcome-btn",
+                )
+                logout_btn = gr.Button(
+                    "Salir",
+                    variant="secondary",
+                    visible=_web(),
                 )
         status = gr.Markdown(_install_status_line(), elem_id="job-status")
         import library as _lib_ui
@@ -385,7 +429,7 @@ def get_gui():
                                             "Cargar demo", variant="secondary"
                                         )
                                         open_song_btn = gr.Button(
-                                            "Abrir carpeta", variant="secondary"
+                                            ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                         )
                         with gr.Tab("YouTube"):
                             youtube_upsell = gr.Markdown(
@@ -411,13 +455,20 @@ def get_gui():
                                         label="También bajar el video",
                                     )
                                     gr.Markdown(
-                                        "El audio y el video quedan en "
-                                        "`~/Downloads/Audio Separator/<canción>/`.",
+                                        (
+                                            "El audio y el video quedan listos para descargar. "
+                                            "Si YouTube bloquea el servidor, subí el archivo."
+                                            if _web()
+                                            else (
+                                                "El audio y el video quedan en "
+                                                "`~/Downloads/Audio Separator/<canción>/`."
+                                            )
+                                        ),
                                         elem_classes=["hint"],
                                     )
                                     with gr.Row(elem_classes=["action-row"]):
                                         open_yt_folder_btn = gr.Button(
-                                            "Abrir carpeta",
+                                            ("Descargar zip" if _web() else "Abrir carpeta"),
                                             variant="secondary",
                                         )
                                 with gr.Column(
@@ -571,14 +622,21 @@ def get_gui():
                                 background_out = out_audio("Instrumental")
                             output_base = output_conf()
                             gr.Markdown(
-                                "Salida en `~/Downloads/Audio Separator/<canción>/`. "
-                                "Usá **Abrir carpeta**.",
+                                (
+                                    "Cuando termine, descargá cada pista o el zip."
+                                    if _web()
+                                    else (
+                                        "Salida en `~/Downloads/Audio Separator/<canción>/`. "
+                                        "Usá **Abrir carpeta**."
+                                    )
+                                ),
                                 elem_classes=["hint"],
                             )
                             with gr.Row(elem_classes=["action-row"]):
                                 open_folder_btn = gr.Button(
-                                    "Abrir carpeta", variant="secondary"
+                                    ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                 )
+                                zip_out = out_file("Zip de la canción")
                     with gr.Accordion("Varias canciones (Premium)", open=False):
                         batch_upsell = gr.Markdown(
                             "",
@@ -767,7 +825,7 @@ def get_gui():
                             rvc_audio = out_audio("Voz convertida")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_rvc_btn = gr.Button(
-                                    "Abrir carpeta", variant="secondary"
+                                    ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                 )
                             with gr.Accordion("Si no trajo la voz", open=False):
                                 use_sep_btn = gr.Button(
@@ -853,7 +911,7 @@ def get_gui():
                             remix_file = out_file("Archivo unido")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_join_btn = gr.Button(
-                                    "Abrir carpeta", variant="secondary"
+                                    ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                 )
                             with gr.Accordion("Video y portada", open=False):
                                 with gr.Row(elem_classes=["field-row"]):
@@ -910,7 +968,7 @@ def get_gui():
                                 )
                                 with gr.Row(elem_classes=["action-row"]):
                                     open_remux_btn = gr.Button(
-                                        "Abrir carpeta", variant="secondary"
+                                        ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                     )
 
             with gr.Tab("Cambiar letra", id="letra"):
@@ -1092,7 +1150,7 @@ def get_gui():
                                     )
                             with gr.Row(elem_classes=["action-row"]):
                                 open_lyric_btn = gr.Button(
-                                    "Abrir carpeta", variant="secondary"
+                                    ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                 )
                                 lyric_autograpp_btn = gr.Button(
                                     "Registrar autoría en Autograpp",
@@ -1102,6 +1160,11 @@ def get_gui():
             with gr.Tab("Generar canción", id="generar"):
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Generar canción", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        __import__("web_mode").DISABLED_SONG,
+                        visible=_web(),
+                        elem_classes=["upsell-card"],
+                    )
                     song_upsell = gr.Markdown(
                         "",
                         elem_classes=["upsell-card"],
@@ -1176,7 +1239,7 @@ def get_gui():
                             song_file = out_file("Canción en Descargas")
                             with gr.Row(elem_classes=["action-row"]):
                                 open_gen_btn = gr.Button(
-                                    "Abrir carpeta", variant="secondary"
+                                    ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                                 )
                                 song_autograpp_btn = gr.Button(
                                     "Registrar autoría en Autograpp",
@@ -1208,12 +1271,17 @@ def get_gui():
                     chords_file = out_file("Texto en Descargas")
                     with gr.Row(elem_classes=["action-row"]):
                         open_chords_btn = gr.Button(
-                            "Abrir carpeta", variant="secondary"
+                            ("Descargar zip" if _web() else "Abrir carpeta"), variant="secondary"
                         )
 
             with gr.Tab("Entrenar", id="entrenar") as entrenar_tab:
                 with gr.Group(elem_classes=["step"]):
                     gr.Markdown("Entrenar", elem_classes=["panel-title"])
+                    gr.Markdown(
+                        __import__("web_mode").DISABLED_TRAIN,
+                        visible=_web(),
+                        elem_classes=["upsell-card"],
+                    )
                     train_upsell = gr.Markdown(
                         "",
                         elem_classes=["upsell-card"],
@@ -1685,42 +1753,22 @@ def get_gui():
 
             return open_folder_status()
 
-        open_folder_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_song_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_yt_folder_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_rvc_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_join_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_remux_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_chords_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_lyric_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
-        open_gen_btn.click(
-            _open_folder,
-            outputs=[status],
-        )
+        def _download_zip():
+            from app_jobs import download_zip_job
+
+            return download_zip_job()
+
+        _folder_fn = _download_zip if _web() else _open_folder
+        _folder_outs = [status, zip_out] if _web() else [status]
+        open_folder_btn.click(_folder_fn, outputs=_folder_outs)
+        open_song_btn.click(_folder_fn, outputs=_folder_outs)
+        open_yt_folder_btn.click(_folder_fn, outputs=_folder_outs)
+        open_rvc_btn.click(_folder_fn, outputs=_folder_outs)
+        open_join_btn.click(_folder_fn, outputs=_folder_outs)
+        open_remux_btn.click(_folder_fn, outputs=_folder_outs)
+        open_chords_btn.click(_folder_fn, outputs=_folder_outs)
+        open_lyric_btn.click(_folder_fn, outputs=_folder_outs)
+        open_gen_btn.click(_folder_fn, outputs=_folder_outs)
         song_lock = song_btn.click(
             lock_song_button,
             outputs=[song_btn, status],
@@ -2152,6 +2200,23 @@ def get_gui():
             _voicestudio_boot,
             outputs=[voicestudio_status, voicestudio_enabled, voicestudio_url],
         )
+
+        def _web_boot():
+            if not _web():
+                return "", ""
+            from web_context import current_user
+            from web_mode import PRIVACY_NOTE
+            from web_queue import status_markdown
+
+            user = current_user()
+            return status_markdown(user.user_id if user else None), PRIVACY_NOTE
+
+        app.load(_web_boot, outputs=[queue_banner, privacy_banner])
+        if _web():
+            logout_btn.click(
+                None,
+                js="() => { window.location.href = '/logout'; }",
+            )
         chords_lock = chords_btn.click(
             lock_chords_button,
             outputs=[chords_btn, status],
@@ -2524,7 +2589,9 @@ def get_gui():
 
 def build_server():
     demo = get_gui()
-    demo.queue(default_concurrency_limit=1)
+    from app_env import web_mode
+
+    demo.queue(default_concurrency_limit=8 if web_mode() else 1)
     return demo
 
 
@@ -2569,7 +2636,7 @@ def launch_kwargs(**overrides):
     import app_security
 
     settings = dict(
-        max_threads=4,
+        max_threads=int(__import__("cpu_threads").default_cpu_threads()),
         share=False,
         show_error=False,
         quiet=False,
@@ -2589,7 +2656,11 @@ def launch_kwargs(**overrides):
         ),
         allowed_paths=app_security.allowed_paths(),
         blocked_paths=app_security.blocked_paths(),
-        max_file_size=app_security.MAX_UPLOAD,
+        max_file_size=(
+            app_security.WEB_MAX_UPLOAD
+            if __import__("app_env").web_mode()
+            else app_security.MAX_UPLOAD
+        ),
         strict_cors=True,
         enable_monitoring=False,
         mcp_server=False,
@@ -2630,6 +2701,13 @@ if __name__ == "__main__":
     import argparse
 
     import app_security
+    from app_env import web_mode
+
+    if web_mode():
+        from web_app import main as web_main
+
+        web_main()
+        raise SystemExit(0)
 
     parser = argparse.ArgumentParser(description="Run Audio Separator locally")
     parser.add_argument("--theme", type=str, default=None)

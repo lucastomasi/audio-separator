@@ -11,10 +11,41 @@ def default_cpu_threads() -> str:
         raw = (os.environ.get(key) or "").strip()
         if raw.isdigit() and int(raw) > 0:
             return str(int(raw))
-    cpu = os.cpu_count() or 2
+    cpu = _available_cpus()
     if sys.platform == "darwin":
         return str(max(2, min(4, cpu)))
+    # Online containers advertise a CPU cap; honor it instead of the host count.
+    if (os.environ.get("AUDIO_SEPARATOR_MODE") or "").strip().lower() == "web":
+        return str(max(1, cpu))
     return str(max(2, min(4, cpu)))
+
+
+def _available_cpus() -> int:
+    cpu = os.cpu_count() or 2
+    quota = _cgroup_cpus()
+    if quota:
+        return max(1, min(cpu, quota))
+    return cpu
+
+
+def _cgroup_cpus() -> int | None:
+    try:
+        raw = open("/sys/fs/cgroup/cpu.max", encoding="utf-8").read().strip().split()
+        if raw and raw[0] != "max":
+            quota = int(raw[0])
+            period = int(raw[1]) if len(raw) > 1 else 100000
+            if quota > 0 and period > 0:
+                return max(1, quota // period)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        quota = int(open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", encoding="utf-8").read())
+        period = int(open("/sys/fs/cgroup/cpu/cpu.cfs_period_us", encoding="utf-8").read())
+        if quota > 0 and period > 0:
+            return max(1, quota // period)
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def apply_thread_env(env: dict | None = None) -> dict:

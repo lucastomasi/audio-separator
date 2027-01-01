@@ -13,9 +13,9 @@ from cpu_threads import apply_thread_env
 
 
 def _paths():
-    from app_env import data_dir, home, vc_python as env_vc_python, vc_root as env_vc_root
+    from app_env import data_dir, home, server_data_dir, vc_python as env_vc_python, vc_root as env_vc_root, web_mode
 
-    data = data_dir()
+    data = server_data_dir() if web_mode() else data_dir()
     return {
         "app": home(),
         "log": os.path.join(data, "library", "train_runs", "vc_infer.log"),

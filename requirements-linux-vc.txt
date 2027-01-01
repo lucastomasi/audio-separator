@@ -1,0 +1,24 @@
+# Isolated RVC conversion venv for Linux x86_64 CPU.
+# Keep transformers/hub pins aligned with the Mac VC venv.
+numpy>=1.26,<2
+faiss-cpu
+numba
+librosa>=0.10,<0.11
+soxr
+soundfile
+scipy
+einops
+huggingface-hub==0.36.2
+transformers==4.53.3
+torchcrepe==0.0.24
+torchfcpe
+local-attention==1.10.0
+pedalboard
+noisereduce
+wget
+tqdm
+av>=15.1.0,<16
+scikit-learn
+matplotlib
+tensorboard
+safetensors

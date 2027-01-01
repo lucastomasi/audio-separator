@@ -574,6 +574,23 @@ def sound_separate(
             )
             return
         raise
+    try:
+        from app_env import web_mode
+        from app_jobs import _web_guard_job, _web_media_error
+
+        if web_mode():
+            problem = _web_media_error(media_file) or _web_guard_job("separate")
+            if problem:
+                yield (
+                    gr.update(),
+                    gr.update(),
+                    gr.update(),
+                    status_update(KIND_ERROR, problem),
+                    unlock_run_button(),
+                )
+                return
+    except Exception:
+        pass
     yield (
         gr.update(),
         gr.update(),
@@ -581,6 +598,26 @@ def sound_separate(
         status_update(KIND_RUN, RUN_STATUS),
         gr.update(interactive=False, value="Separando…"),
     )
+    web_slot = None
+    try:
+        from app_env import web_mode
+
+        if web_mode():
+            from web_context import current_user
+            from web_queue import exclusive
+
+            user = current_user()
+            web_slot = exclusive(user.user_id if user else "", "separate")
+            web_slot.__enter__()
+    except Exception as error:
+        yield (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            status_update(KIND_ERROR, str(error) or "No pude entrar a la cola."),
+            unlock_run_button(),
+        )
+        return
     try:
         import occupancy
 
@@ -635,6 +672,12 @@ def sound_separate(
             status_update(KIND_ERROR, message),
             unlock_run_button(),
         )
+    finally:
+        if web_slot is not None:
+            try:
+                web_slot.__exit__(None, None, None)
+            except Exception:
+                pass
 
 
 def _sound_separate(

@@ -422,6 +422,34 @@ def _stored_license() -> dict | None:
 
 
 def current_entitlement() -> Entitlement:
+    try:
+        from app_env import web_mode
+        from web_context import current_user
+
+        if web_mode():
+            user = current_user()
+            if user is not None:
+                return Entitlement(
+                    plan=PLAN_PREMIUM,
+                    premium=True,
+                    email=user.email,
+                    expires_at=user.exp,
+                    trial_days_left=0,
+                    source="license",
+                    label=user.label or "Premium · online",
+                    subscription_state=STATE_ACTIVE,
+                )
+            return Entitlement(
+                plan=PLAN_FREE,
+                premium=False,
+                email=None,
+                expires_at=None,
+                trial_days_left=0,
+                source="free",
+                label="Entrá con tu clave Premium",
+            )
+    except Exception:
+        pass
     stored = _stored_license()
     expired_email = None
     expired_sid = None
@@ -834,6 +862,19 @@ def limits_markdown() -> str:
     )
 
 
+def _about_processing_line() -> str:
+    try:
+        from app_env import web_mode
+
+        if web_mode():
+            from web_mode import PRIVACY_NOTE
+
+            return PRIVACY_NOTE
+    except Exception:
+        pass
+    return "Todo el audio se procesa en esta Mac. No es un servicio online."
+
+
 def about_markdown() -> str:
     from version import APP_COPYRIGHT, APP_NAME, APP_VERSION
 
@@ -852,7 +893,7 @@ def about_markdown() -> str:
         f"**Versión {APP_VERSION}**",
         f"**Licencia:** {ent.label}",
         APP_COPYRIGHT,
-        "Todo el audio se procesa en esta Mac. No es un servicio online.",
+        _about_processing_line(),
         limits_markdown(),
     ]
     if notice:

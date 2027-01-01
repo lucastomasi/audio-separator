@@ -18,9 +18,14 @@ def data_home():
     return data_dir()
 
 
+_PATHS_HOME = None
+_PATHS_LOCK = __import__("threading").RLock()
+
+
 def _apply_paths():
-    global ROOT, PATHS, INDEX
-    ROOT = os.path.join(data_home(), "Voces")
+    global ROOT, PATHS, INDEX, _PATHS_HOME
+    home = data_home()
+    ROOT = os.path.join(home, "Voces")
     PATHS = {
         "uvr": os.path.join(ROOT, "models", "uvr"),
         "rvc": os.path.join(ROOT, "models", "rvc"),
@@ -28,6 +33,19 @@ def _apply_paths():
         "voices": os.path.join(ROOT, "voices"),
     }
     INDEX = os.path.join(ROOT, "library.json")
+    _PATHS_HOME = home
+
+
+def _sync_paths():
+    from app_env import web_mode
+
+    if not web_mode():
+        return
+    home = data_home()
+    if _PATHS_HOME != home:
+        with _PATHS_LOCK:
+            if _PATHS_HOME != home:
+                _apply_paths()
 
 
 _apply_paths()
@@ -35,10 +53,13 @@ _apply_paths()
 
 def seed_support_weights():
     """Copy bundled RVC support weights into DATA on first .app launch."""
-    from app_env import data_dir, home
+    from app_env import data_dir, home, models_dir, web_mode
 
     src = os.path.join(home(), "library", "models", "rvc")
-    dst = os.path.join(data_dir(), "Voces", "models", "rvc")
+    if web_mode():
+        dst = os.path.join(models_dir(), "rvc")
+    else:
+        dst = os.path.join(data_dir(), "Voces", "models", "rvc")
     src_mark = os.path.join(src, "hubert_base", "config.json")
     dst_mark = os.path.join(dst, "hubert_base", "config.json")
     if not os.path.isfile(src_mark):
@@ -116,6 +137,7 @@ def _scrub_xtts_index():
 
 
 def ensure_dirs():
+    _sync_paths()
     seed_support_weights()
     prune_legacy_tts_dirs()
     for path in PATHS.values():
@@ -127,12 +149,14 @@ def ensure_dirs():
 
 
 def _save(data):
+    _sync_paths()
     os.makedirs(ROOT, exist_ok=True)
     with open(INDEX, "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False, indent=2)
 
 
 def _load():
+    _sync_paths()
     ensure_dirs()
     try:
         with open(INDEX, encoding="utf-8") as handle:
@@ -544,12 +568,24 @@ def import_voice_url(url, stem=None):
 
 
 def rvc_support_dir():
+    from app_env import models_dir, web_mode
+
+    if web_mode():
+        path = os.path.join(models_dir(), "rvc")
+        os.makedirs(path, exist_ok=True)
+        return path
     ensure_dirs()
     return PATHS["rvc"]
 
 
 def uvr_dir():
     ensure_dirs()
+    from app_env import models_dir, web_mode
+
+    if web_mode():
+        writable = os.path.join(models_dir(), "uvr")
+        os.makedirs(writable, exist_ok=True)
+        return writable
     from app_env import data_dir
 
     writable = os.path.join(data_dir(), "mdx_models")
