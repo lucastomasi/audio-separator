@@ -208,6 +208,9 @@ class GuiHeadlessCopyTests(unittest.TestCase):
         self.assertIn("Letra original", text)
         self.assertIn("Volver a transcribir", text)
         self.assertIn("Instalar transcriptor", text)
+        self.assertIn("Escuchar original", text)
+        self.assertIn("Regenerar esta frase", text)
+        self.assertIn("Entrenar voz de esta canción", text)
         self.assertIn("Bienvenido a Audio Separator", text)
 
 

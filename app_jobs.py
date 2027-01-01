@@ -1493,6 +1493,145 @@ def lyric_job(
         occupancy.release(occupancy.HOLD_LYRIC)
 
 
+def _line_index(value) -> int:
+    try:
+        number = int(value or 1)
+    except (TypeError, ValueError):
+        number = 1
+    return max(1, number) - 1
+
+
+def preview_lyric_original_job(line_number):
+    blocked = _premium_block("lyric")
+    if blocked:
+        return _keep(), status_update(KIND_ERROR, blocked)
+    try:
+        from lyric_swap import preview_line
+
+        path = preview_line(_line_index(line_number), "original")
+        return path, _ok("Frase original lista para comparar.")
+    except ValueError as error:
+        return _keep(), _err("preview_lyric_original_job", error, MSG_LYRIC)
+    except Exception as error:
+        return _keep(), _err("preview_lyric_original_job", error, MSG_LYRIC)
+
+
+def preview_lyric_new_job(line_number):
+    blocked = _premium_block("lyric")
+    if blocked:
+        return _keep(), status_update(KIND_ERROR, blocked)
+    try:
+        from lyric_swap import preview_line
+
+        path = preview_line(_line_index(line_number), "nueva")
+        return path, _ok("Frase nueva lista para comparar.")
+    except ValueError as error:
+        return _keep(), _err("preview_lyric_new_job", error, MSG_LYRIC)
+    except Exception as error:
+        return _keep(), _err("preview_lyric_new_job", error, MSG_LYRIC)
+
+
+def regenerate_lyric_line_job(
+    line_number,
+    lyrics,
+    mode,
+    rvc_model,
+    ref_audio,
+    language,
+    melody_strength,
+    pitch,
+):
+    blocked = _premium_block("lyric")
+    keep = (_keep(), _keep(), _keep(), status_update(KIND_ERROR, blocked) if blocked else _keep())
+    if blocked:
+        return keep[0], keep[1], keep[2], keep[3]
+    try:
+        from lyric_swap import regenerate_line, split_lyric_lines
+
+        lines = split_lyric_lines(lyrics)
+        idx = _line_index(line_number)
+        if idx >= len(lines):
+            raise ValueError("Elegí una frase que exista en la letra nueva.")
+        result = regenerate_line(
+            idx,
+            lines[idx],
+            mode=mode or "zero-shot",
+            rvc_model=rvc_model,
+            ref_audio_path=_gradio_path(ref_audio),
+            language=language or "es",
+            melody_strength=float(melody_strength or 0.92),
+            pitch=int(pitch or 0),
+        )
+        return result["voice"], result["final"], result["final"], _ok("Frase regenerada.")
+    except ValueError as error:
+        return _keep(), _keep(), _keep(), _err("regenerate_lyric_line_job", error, MSG_LYRIC)
+    except Exception as error:
+        return _keep(), _keep(), _keep(), _err("regenerate_lyric_line_job", error, MSG_LYRIC)
+
+
+def keep_lyric_line_job(line_number):
+    blocked = _premium_block("lyric")
+    if blocked:
+        return _keep(), _keep(), _keep(), status_update(KIND_ERROR, blocked)
+    try:
+        from lyric_swap import keep_original_line
+
+        result = keep_original_line(_line_index(line_number))
+        return result["voice"], result["final"], result["final"], _ok("Quedó la voz original en esa frase.")
+    except ValueError as error:
+        return _keep(), _keep(), _keep(), _err("keep_lyric_line_job", error, MSG_LYRIC)
+    except Exception as error:
+        return _keep(), _keep(), _keep(), _err("keep_lyric_line_job", error, MSG_LYRIC)
+
+
+def undo_lyric_line_job(line_number):
+    blocked = _premium_block("lyric")
+    if blocked:
+        return _keep(), _keep(), _keep(), status_update(KIND_ERROR, blocked)
+    try:
+        from lyric_swap import undo_line
+
+        result = undo_line(_line_index(line_number))
+        return result["voice"], result["final"], result["final"], _ok("Deshice el último cambio de esa frase.")
+    except ValueError as error:
+        return _keep(), _keep(), _keep(), _err("undo_lyric_line_job", error, MSG_LYRIC)
+    except Exception as error:
+        return _keep(), _keep(), _keep(), _err("undo_lyric_line_job", error, MSG_LYRIC)
+
+
+def lyric_quick_train_job(song_path, vocal_path, inst_path, progress=gr.Progress()):
+    blocked = _premium_block("train")
+    if blocked:
+        return refresh_library_ui(), status_update(KIND_ERROR, blocked)
+    try:
+        from lyric_swap import _ensure_stems, work_dir
+        from rvc_train import train_voice
+        import tempfile
+        import library
+
+        vocal = _vocal_for_lyrics(song_path, vocal_path, inst_path)
+        work = tempfile.mkdtemp(prefix="letra_train_", dir=work_dir())
+        if not vocal_path:
+            vocal, _inst = _ensure_stems(
+                _gradio_path(song_path), None, _gradio_path(inst_path), work
+            )
+        name = "cantante_cancion"
+        pth, _index = train_voice(
+            name, [vocal], epochs=12, progress=progress, preset="rapido"
+        )
+        rvc_upd = gr.update(
+            choices=library.dropdown_choices(library.list_rvc_voices()),
+            value=pth,
+        )
+        return rvc_upd, _ok(
+            "Entrené una voz rápida con la voz de esta canción. Elegí modo RVC y volvé a Cambiar letra."
+        )
+    except ValueError as error:
+        return refresh_library_ui(), _err("lyric_quick_train_job", error, MSG_TRAIN)
+    except Exception as error:
+        return refresh_library_ui(), _err("lyric_quick_train_job", error, MSG_TRAIN)
+
+
 def update_version_text():
     try:
         from app_updater import current_version_text

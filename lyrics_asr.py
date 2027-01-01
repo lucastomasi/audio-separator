@@ -10,13 +10,34 @@ from pathlib import Path
 import numpy as np
 
 import audio_io
+from spanish_syllables import syllabify_word
 
 ASR_SR = 16000
-MODEL_REPO = "Systran/faster-whisper-tiny"
 MODEL_FILES = ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
+MODELS = {
+    "tiny": {
+        "repo": "Systran/faster-whisper-tiny",
+        "dirname": "faster-whisper-tiny",
+        "min_bin": 1_000_000,
+        "label": "faster-whisper tiny",
+    },
+    "small": {
+        "repo": "Systran/faster-whisper-small",
+        "dirname": "faster-whisper-small",
+        "min_bin": 10_000_000,
+        "label": "faster-whisper small",
+    },
+    "medium": {
+        "repo": "Systran/faster-whisper-medium",
+        "dirname": "faster-whisper-medium",
+        "min_bin": 20_000_000,
+        "label": "faster-whisper medium",
+    },
+}
+DEFAULT_INSTALL = "small"
 MISSING_ASR = (
     "Falta el transcriptor de letra. En Ajustes pulsá Instalar transcriptor "
-    "(faster-whisper tiny, local, sin bajar a mitad del trabajo)."
+    "(faster-whisper small, local, sin bajar a mitad del trabajo)."
 )
 NO_VOCALS = "No encontré voz cantada para transcribir. Separá la voz o cargá otra canción."
 LINE_MISMATCH = (
@@ -27,12 +48,25 @@ LINE_MISMATCH = (
 _SPACE = re.compile(r"\s+")
 
 
-def asr_dir() -> Path:
+def asr_root() -> Path:
     from app_env import data_dir
 
-    path = Path(data_dir()) / "library" / "models" / "asr" / "faster-whisper-tiny"
+    path = Path(data_dir()) / "library" / "models" / "asr"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def model_dir(name: str) -> Path:
+    spec = MODELS.get(name) or MODELS["tiny"]
+    path = asr_root() / spec["dirname"]
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def asr_dir() -> Path:
+    """Directory of the best installed model, else the install target (small)."""
+    chosen = installed_model() or DEFAULT_INSTALL
+    return model_dir(chosen)
 
 
 def cache_dir() -> Path:
@@ -50,25 +84,44 @@ def _file_ok(path: Path, min_size: int = 16) -> bool:
         return False
 
 
+def model_ready(name: str) -> bool:
+    spec = MODELS.get(name)
+    if not spec:
+        return False
+    root = model_dir(name)
+    min_bin = int(spec["min_bin"])
+    return all(
+        _file_ok(root / fname, 16 if fname != "model.bin" else min_bin)
+        for fname in MODEL_FILES
+    )
+
+
+def installed_model() -> str | None:
+    for name in ("medium", "small", "tiny"):
+        if model_ready(name):
+            return name
+    return None
+
+
 def asr_ready() -> bool:
-    root = asr_dir()
-    return all(_file_ok(root / name, 16 if name != "model.bin" else 1_000_000) for name in MODEL_FILES)
+    return installed_model() is not None
 
 
 def missing_asr_assets() -> list[str]:
     if asr_ready():
         return []
-    return ["faster-whisper tiny"]
+    return [MODELS[DEFAULT_INSTALL]["label"]]
 
 
 def asr_status_line() -> str:
-    if asr_ready():
-        return "Transcriptor de letra listo (faster-whisper tiny, local)."
+    name = installed_model()
+    if name:
+        return f"Transcriptor de letra listo ({MODELS[name]['label']}, local)."
     return MISSING_ASR
 
 
-def _hf_url(filename: str) -> str:
-    return f"https://huggingface.co/{MODEL_REPO}/resolve/main/{filename}"
+def _hf_url(repo: str, filename: str) -> str:
+    return f"https://huggingface.co/{repo}/resolve/main/{filename}"
 
 
 def _download_file(url: str, dest: Path) -> None:
@@ -89,29 +142,46 @@ def _download_file(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
-def install_asr_assets(log=None) -> list[str]:
-    """Download faster-whisper tiny into data_dir. Only missing files."""
+def install_asr_assets(log=None, size: str | None = None) -> list[str]:
+    """Download faster-whisper weights into data_dir. Only missing files.
+
+    Default is small (mejor letra cantada en Intel). tiny queda de respaldo
+    si ya estaba. medium es opcional: size='medium'.
+    """
 
     def _log(msg: str):
         if log:
             log(msg)
 
-    dest = asr_dir()
+    wanted = (size or DEFAULT_INSTALL).strip().lower()
+    if wanted not in MODELS:
+        wanted = DEFAULT_INSTALL
     written: list[str] = []
-    if asr_ready():
-        _log("OK faster-whisper tiny")
-        return written
-    for name in MODEL_FILES:
-        local = dest / name
-        min_size = 1_000_000 if name == "model.bin" else 16
-        if _file_ok(local, min_size):
+    # Keep tiny available as a light fallback, then install the requested size.
+    order = []
+    if wanted != "tiny":
+        order.append("tiny")
+    order.append(wanted)
+    for name in order:
+        spec = MODELS[name]
+        dest = model_dir(name)
+        if model_ready(name):
+            _log(f"OK {spec['label']}")
             continue
-        _log(f"Descargando {name}…")
-        _download_file(_hf_url(name), local)
-        written.append(name)
+        for fname in MODEL_FILES:
+            local = dest / fname
+            min_size = int(spec["min_bin"]) if fname == "model.bin" else 16
+            if _file_ok(local, min_size):
+                continue
+            _log(f"Descargando {spec['label']} / {fname}…")
+            _download_file(_hf_url(spec["repo"], fname), local)
+            written.append(f"{name}/{fname}")
+        if not model_ready(name) and name == wanted:
+            raise RuntimeError("Transcriptor incompleto.")
+        if model_ready(name):
+            _log(f"Listo {spec['label']}")
     if not asr_ready():
         raise RuntimeError("Transcriptor incompleto.")
-    _log("Listo faster-whisper tiny")
     return written
 
 
@@ -127,27 +197,36 @@ def file_sha256(path: str) -> str:
 
 
 def cache_path_for(audio_path: str) -> Path:
+    model = installed_model() or "none"
+    return cache_dir() / f"{file_sha256(audio_path)}.{model}.json"
+
+
+def _legacy_cache_path(audio_path: str) -> Path:
     return cache_dir() / f"{file_sha256(audio_path)}.json"
 
 
 def load_cached_transcript(audio_path: str) -> dict | None:
     if not audio_path or not os.path.isfile(audio_path):
         return None
-    path = cache_path_for(audio_path)
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict) or not data.get("lines"):
-        return None
-    return data
+    for path in (cache_path_for(audio_path), _legacy_cache_path(audio_path)):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict) and data.get("lines"):
+            return data
+    return None
 
 
 def save_cached_transcript(audio_path: str, payload: dict) -> Path:
     path = cache_path_for(audio_path)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Keep the legacy name so older jobs still find a transcript.
+    legacy = _legacy_cache_path(audio_path)
+    if not legacy.is_file():
+        legacy.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 
@@ -184,6 +263,18 @@ def timings_from_transcript(payload: dict | None) -> list[tuple[float, float]]:
     return out
 
 
+def words_from_transcript(payload: dict | None) -> list[list[dict]]:
+    out = []
+    if not payload:
+        return out
+    for item in payload.get("lines") or []:
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        out.append(list(item.get("words") or []))
+    return out
+
+
 def _vocal_rms(path: str) -> float:
     wave, _sr = audio_io.load(path, mono=True, sr=ASR_SR)
     wave = np.asarray(wave, dtype=np.float32)
@@ -195,6 +286,44 @@ def _vocal_rms(path: str) -> float:
 def _load_mono_16k(path: str) -> np.ndarray:
     wave, _sr = audio_io.load(path, mono=True, sr=ASR_SR)
     return np.asarray(wave, dtype=np.float32)
+
+
+def refine_word_times(audio: np.ndarray, words: list[dict], sr: int = ASR_SR) -> list[dict]:
+    """Nudge Whisper word bounds toward local energy onsets (forced alignment-lite)."""
+    if audio.size == 0 or not words:
+        return words
+    hop = max(32, int(0.01 * sr))
+    env = []
+    for i in range(0, audio.size, hop):
+        frame = audio[i : i + hop]
+        env.append(float(np.mean(np.abs(frame))) if frame.size else 0.0)
+    env = np.asarray(env, dtype=np.float32)
+    if env.size == 0:
+        return words
+    thresh = max(0.008, float(np.median(env) * 1.4))
+    refined = []
+    for item in words:
+        start = float(item.get("start") or 0.0)
+        end = float(item.get("end") or start)
+        a = max(0, int(start * sr / hop) - 4)
+        b = min(env.size - 1, int(end * sr / hop) + 4)
+        window = env[a : b + 1]
+        if window.size:
+            voiced = np.where(window >= thresh)[0]
+            if voiced.size:
+                start = (a + int(voiced[0])) * hop / float(sr)
+                end = (a + int(voiced[-1]) + 1) * hop / float(sr)
+        token = str(item.get("word") or "").strip()
+        syllables = syllabify_word(token)
+        refined.append(
+            {
+                "word": token,
+                "start": start,
+                "end": max(start + 0.02, end),
+                "syllables": syllables,
+            }
+        )
+    return refined
 
 
 def _group_words_into_lines(words: list[dict], max_gap: float = 0.55) -> list[dict]:
@@ -227,7 +356,14 @@ def _group_words_into_lines(words: list[dict], max_gap: float = 0.55) -> list[di
         end = float(item.get("end") or start)
         if current and start - float(current[-1]["end"]) > max_gap:
             flush()
-        current.append({"word": token, "start": start, "end": max(start, end)})
+        current.append(
+            {
+                "word": token,
+                "start": start,
+                "end": max(start, end),
+                "syllables": item.get("syllables") or syllabify_word(token),
+            }
+        )
         if token[-1:] in ".!?…":
             flush()
     flush()
@@ -330,8 +466,9 @@ def transcribe_vocal(
         except Exception:
             pass
 
+    chosen = installed_model() or DEFAULT_INSTALL
     model = WhisperModel(
-        str(asr_dir()),
+        str(model_dir(chosen)),
         device="cpu",
         compute_type="int8",
         local_files_only=True,
@@ -354,11 +491,17 @@ def transcribe_vocal(
     lines = _lines_from_segments(list(segments))
     if not lines:
         raise ValueError(NO_VOCALS)
+    for line in lines:
+        line["words"] = refine_word_times(audio, list(line.get("words") or []))
+        if line["words"]:
+            line["start"] = float(line["words"][0]["start"])
+            line["end"] = float(line["words"][-1]["end"])
     detected = getattr(info, "language", None) or lang or "es"
     payload = {
         "source": os.path.abspath(audio_path),
         "sha256": file_sha256(audio_path),
         "language": detected,
+        "engine": MODELS[chosen]["label"],
         "lines": lines,
     }
     save_cached_transcript(audio_path, payload)

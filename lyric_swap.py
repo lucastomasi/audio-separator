@@ -104,31 +104,34 @@ def _atempo_filter(ratio: float) -> str:
 
 
 def fit_duration(src: str, dest: str, target_sec: float) -> str:
-    ffmpeg = ffmpeg_binary()
-    if not ffmpeg:
-        raise ValueError("No encuentro ffmpeg.")
     current = float(audio_io.get_duration(filename=src) or 0.0)
     target_sec = max(0.05, float(target_sec))
     if current <= 0:
         raise ValueError("La síntesis no produjo audio.")
-    ratio = current / target_sec
-    cmd = [ffmpeg, "-y", "-i", src]
-    if abs(current - target_sec) > 0.04:
-        cmd.extend(["-filter:a", _atempo_filter(ratio)])
-    cmd.extend(["-ar", str(SR), "-ac", "1", dest])
-    proc = subprocess.run(cmd, capture_output=True)
-    if proc.returncode != 0 or not os.path.isfile(dest):
-        raise ValueError("No pude ajustar la duración de la voz nueva.")
-    fitted = float(audio_io.get_duration(filename=dest) or 0.0)
-    wave, _ = audio_io.load(dest, mono=True, sr=SR)
+    wave, _ = audio_io.load(src, mono=True, sr=SR)
     need = int(round(target_sec * SR))
-    if wave.shape[0] < need:
-        wave = np.pad(wave, (0, need - wave.shape[0]))
-    else:
-        wave = wave[:need]
+    try:
+        from singing_align import stretch_wave
+
+        wave = stretch_wave(wave, SR, need)
+    except Exception:
+        ffmpeg = ffmpeg_binary()
+        if not ffmpeg:
+            raise ValueError("No encuentro ffmpeg.")
+        ratio = current / target_sec
+        cmd = [ffmpeg, "-y", "-i", src]
+        if abs(current - target_sec) > 0.04:
+            cmd.extend(["-filter:a", _atempo_filter(ratio)])
+        cmd.extend(["-ar", str(SR), "-ac", "1", dest])
+        proc = subprocess.run(cmd, capture_output=True)
+        if proc.returncode != 0 or not os.path.isfile(dest):
+            raise ValueError("No pude ajustar la duración de la voz nueva.")
+        wave, _ = audio_io.load(dest, mono=True, sr=SR)
+        if wave.shape[0] < need:
+            wave = np.pad(wave, (0, need - wave.shape[0]))
+        else:
+            wave = wave[:need]
     sf.write(dest, wave, SR)
-    if fitted <= 0:
-        raise ValueError("No pude ajustar la duración de la voz nueva.")
     return dest
 
 
@@ -143,7 +146,7 @@ def assemble_vocal(
         b = min(total, a + wave.shape[0])
         if b > a:
             piece = wave[: b - a]
-            fade = min(int(0.02 * SR), piece.shape[0] // 4, max(0, b - a))
+            fade = min(int(0.04 * SR), piece.shape[0] // 4, max(0, b - a))
             if fade > 1:
                 ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
                 existing = canvas[a : a + fade]
@@ -358,7 +361,23 @@ def swap_lyrics(
                 language=language or "es",
                 out_path=raw,
             )
-        fit_duration(raw, fitted, max(0.08, end - start))
+        orig_slice = os.path.join(work, f"line_{index:03d}_orig.wav")
+        _copy_vocal_slice(vocal, start, end, orig_slice)
+        sung = os.path.join(work, f"line_{index:03d}_sung.wav")
+        try:
+            from singing_align import sing_line
+
+            old_text = original_lines[index] if index < len(original_lines) else None
+            sing_line(
+                raw,
+                orig_slice,
+                sung,
+                new_text=line,
+                original_text=old_text,
+            )
+            fit_duration(sung, fitted, max(0.08, end - start))
+        except Exception:
+            fit_duration(raw, fitted, max(0.08, end - start))
         clips.append((fitted, start, end, False))
     inst_dur = float(audio_io.get_duration(filename=inst))
     model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else None
@@ -376,13 +395,19 @@ def swap_lyrics(
                     progress(0.72, desc="Pasando la voz clonada…")
                 except Exception:
                     pass
+            phrase_guide = os.path.join(work, f"line_{index:03d}_orig.wav")
+            if not os.path.isfile(phrase_guide):
+                phrase_guide = vocal
+            strength = float(melody_strength or 0.0)
+            if strength <= 0:
+                strength = 0.92
             converted = convert_voice(
                 path,
                 model,
                 pitch=int(pitch or 0),
                 copy_downloads=False,
-                guide_f0_audio=vocal if float(melody_strength or 0) > 0 else None,
-                melody_strength=float(melody_strength or 0.0),
+                guide_f0_audio=phrase_guide if strength > 0 else None,
+                melody_strength=strength,
             )
             converted_clips.append((converted, start, end))
         clips_for_mix = converted_clips
@@ -399,13 +424,16 @@ def swap_lyrics(
                 pass
         from rvc_engine import convert_voice
 
+        strength = float(melody_strength or 0.0)
+        if strength <= 0:
+            strength = 0.92
         voiced = convert_voice(
             raw_vocal,
             model,
             pitch=int(pitch or 0),
             copy_downloads=False,
-            guide_f0_audio=vocal if float(melody_strength or 0) > 0 else None,
-            melody_strength=float(melody_strength or 0.0),
+            guide_f0_audio=vocal if strength > 0 else None,
+            melody_strength=strength,
         )
     elif int(pitch or 0) != 0:
         voiced = raw_vocal
@@ -421,6 +449,32 @@ def swap_lyrics(
         voice_db=float(voice_db or 0),
         instrumental_db=float(instrumental_db or 0),
     )
+    session = {
+        "work": work,
+        "vocal_orig": vocal,
+        "inst_orig": inst,
+        "voice": voice_out,
+        "final": final_wav,
+        "lines": [
+            {
+                "index": index,
+                "text": assigned[index][0],
+                "start": assigned[index][1],
+                "end": assigned[index][2],
+                "unchanged": assigned[index][3],
+                "clip": clips[index][0] if index < len(clips) else None,
+            }
+            for index in range(len(assigned))
+        ],
+        "original_lyrics": original_lyrics or "",
+        "new_lyrics": lyrics,
+        "mode": mode_key,
+        "rvc_model": model,
+        "language": language or "es",
+        "melody_strength": float(melody_strength or 0.0),
+        "pitch": int(pitch or 0),
+    }
+    _save_session(session)
     if progress:
         try:
             progress(1.0, desc="Listo")
@@ -432,4 +486,206 @@ def swap_lyrics(
         "work": work,
         "vocal_orig": vocal,
         "inst_orig": inst,
+        "session": session,
     }
+
+
+def session_path() -> str:
+    return os.path.join(work_dir(), "letra-sesion.json")
+
+
+def _save_session(payload: dict) -> str:
+    import json
+
+    path = session_path()
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    return path
+
+
+def load_session() -> dict | None:
+    import json
+
+    path = session_path()
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def preview_line(index: int, which: str = "nueva") -> str:
+    session = load_session()
+    if not session:
+        raise ValueError("Primero cambiá la letra para poder escuchar una frase.")
+    lines = session.get("lines") or []
+    idx = int(index)
+    if idx < 0 or idx >= len(lines):
+        raise ValueError("Elegí una frase de la lista.")
+    item = lines[idx]
+    dest = os.path.join(work_dir(), f"letra-preview-{which}.wav")
+    if which == "original":
+        _copy_vocal_slice(
+            session["vocal_orig"], float(item["start"]), float(item["end"]), dest
+        )
+        return dest
+    clip = item.get("clip")
+    if clip and os.path.isfile(str(clip)):
+        _to_wav(clip, dest)
+        return dest
+    raise ValueError("No hay audio nuevo para esa frase.")
+
+
+def remix_session(session: dict | None = None, voice_db: float = 0.0, instrumental_db: float = 0.0) -> dict:
+    session = session or load_session()
+    if not session:
+        raise ValueError("No hay una sesión de Cambiar letra.")
+    clips = []
+    for item in session.get("lines") or []:
+        clip = item.get("clip")
+        if clip and os.path.isfile(str(clip)):
+            clips.append((clip, float(item["start"]), float(item["end"])))
+    inst = session["inst_orig"]
+    inst_dur = float(audio_io.get_duration(filename=inst))
+    raw_vocal = os.path.join(session.get("work") or work_dir(), "new_vocal_raw.wav")
+    assemble_vocal(clips, inst_dur, raw_vocal)
+    voice_out = os.path.join(work_dir(), "letra-voz.wav")
+    _to_wav(raw_vocal, voice_out)
+    final_wav = os.path.join(work_dir(), "letra-final.wav")
+    remix_to_wav(
+        voice_out,
+        inst,
+        final_wav,
+        delay_milliseconds=0,
+        match_duration=True,
+        voice_db=float(voice_db or 0),
+        instrumental_db=float(instrumental_db or 0),
+    )
+    session["voice"] = voice_out
+    session["final"] = final_wav
+    _save_session(session)
+    return {"voice": voice_out, "final": final_wav, "session": session}
+
+
+def replace_line_clip(index: int, clip_path: str, unchanged: bool = False) -> dict:
+    session = load_session()
+    if not session:
+        raise ValueError("No hay una sesión de Cambiar letra.")
+    lines = session.get("lines") or []
+    idx = int(index)
+    if idx < 0 or idx >= len(lines):
+        raise ValueError("Elegí una frase de la lista.")
+    lines[idx]["clip"] = clip_path
+    lines[idx]["unchanged"] = bool(unchanged)
+    session["lines"] = lines
+    _save_session(session)
+    return remix_session(session)
+
+
+def keep_original_line(index: int) -> dict:
+    session = load_session()
+    if not session:
+        raise ValueError("No hay una sesión de Cambiar letra.")
+    lines = session.get("lines") or []
+    idx = int(index)
+    if idx < 0 or idx >= len(lines):
+        raise ValueError("Elegí una frase de la lista.")
+    item = lines[idx]
+    dest = os.path.join(session.get("work") or work_dir(), f"line_{idx:03d}_keep.wav")
+    _copy_vocal_slice(session["vocal_orig"], float(item["start"]), float(item["end"]), dest)
+    item["previous_clip"] = item.get("clip")
+    return replace_line_clip(idx, dest, unchanged=True)
+
+
+def regenerate_line(
+    index: int,
+    new_text: str,
+    *,
+    mode: str = "zero-shot",
+    rvc_model: str | None = None,
+    ref_audio_path: str | None = None,
+    language: str = "es",
+    melody_strength: float = 0.92,
+    pitch: int = 0,
+) -> dict:
+    import tts_clone
+
+    session = load_session()
+    if not session:
+        raise ValueError("Primero cambiá la letra; después podés regenerar una frase.")
+    lines = session.get("lines") or []
+    idx = int(index)
+    if idx < 0 or idx >= len(lines):
+        raise ValueError("Elegí una frase de la lista.")
+    text = (new_text or "").strip()
+    if not text:
+        raise ValueError(NO_LYRICS)
+    item = lines[idx]
+    work = session.get("work") or work_dir()
+    start = float(item["start"])
+    end = float(item["end"])
+    orig_slice = os.path.join(work, f"line_{idx:03d}_orig.wav")
+    _copy_vocal_slice(session["vocal_orig"], start, end, orig_slice)
+    raw = os.path.join(work, f"line_{idx:03d}_regen_raw.wav")
+    use_rvc = "rvc" in (mode or "").lower() or "biblioteca" in (mode or "").lower()
+    ref = ref_audio_path if ref_audio_path and os.path.isfile(str(ref_audio_path)) else None
+    if not ref:
+        ref = _ref_clip(session["vocal_orig"], os.path.join(work, "ref.wav"))
+    tts_clone.synthesize_line(
+        text,
+        mode="piper" if use_rvc else "chatterbox",
+        ref_audio_path=ref,
+        language=language or "es",
+        out_path=raw,
+    )
+    sung = os.path.join(work, f"line_{idx:03d}_regen_sung.wav")
+    fitted = os.path.join(work, f"line_{idx:03d}_regen.wav")
+    try:
+        from singing_align import sing_line
+
+        original_lines = split_lyric_lines(session.get("original_lyrics") or "")
+        old_text = original_lines[idx] if idx < len(original_lines) else None
+        sing_line(raw, orig_slice, sung, new_text=text, original_text=old_text)
+        fit_duration(sung, fitted, max(0.08, end - start))
+    except Exception:
+        fit_duration(raw, fitted, max(0.08, end - start))
+    model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else session.get("rvc_model")
+    if model and os.path.isfile(str(model)):
+        from rvc_engine import convert_voice
+
+        fitted = convert_voice(
+            fitted,
+            model,
+            pitch=int(pitch or 0),
+            copy_downloads=False,
+            guide_f0_audio=orig_slice,
+            melody_strength=float(melody_strength or 0.92),
+        )
+    item["previous_clip"] = item.get("clip")
+    item["text"] = text
+    item["clip"] = fitted
+    item["unchanged"] = False
+    session["lines"] = lines
+    _save_session(session)
+    return remix_session(session)
+
+
+def undo_line(index: int) -> dict:
+    session = load_session()
+    if not session:
+        raise ValueError("No hay una sesión de Cambiar letra.")
+    lines = session.get("lines") or []
+    idx = int(index)
+    if idx < 0 or idx >= len(lines):
+        raise ValueError("Elegí una frase de la lista.")
+    previous = lines[idx].get("previous_clip")
+    if not previous or not os.path.isfile(str(previous)):
+        raise ValueError("No hay un cambio anterior para deshacer en esa frase.")
+    lines[idx]["clip"], lines[idx]["previous_clip"] = previous, lines[idx].get("clip")
+    session["lines"] = lines
+    _save_session(session)
+    return remix_session(session)
