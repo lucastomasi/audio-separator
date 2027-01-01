@@ -1,0 +1,54 @@
+# Deploy from /opt/audioseparator on the owner's VPS.
+# Own network and names: do not attach to other stacks on the host.
+name: audiosep
+
+services:
+  audiosep-app:
+    build: .
+    image: audiosep-app:latest
+    container_name: audiosep-app
+    restart: unless-stopped
+    cpus: 6
+    mem_limit: 6g
+    ports:
+      - "127.0.0.1:7860:7860"
+    volumes:
+      - /opt/audioseparator/data:/data
+      - /opt/audioseparator/models:/models
+    env_file:
+      - /opt/audioseparator/.env
+    environment:
+      AUDIO_SEPARATOR_MODE: web
+      AUDIO_SEPARATOR_DATA: /data
+      AUDIO_SEPARATOR_MODELS: /models
+      AUDIO_SEPARATOR_HOST: 0.0.0.0
+      AUDIO_SEPARATOR_PORT: "7860"
+      AUDIO_SEPARATOR_CPU_THREADS: "6"
+      OMP_NUM_THREADS: "6"
+      MKL_NUM_THREADS: "6"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7860/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks:
+      - audiosep-net
+
+  audiosep-cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: audiosep-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      audiosep-app:
+        condition: service_healthy
+    networks:
+      - audiosep-net
+
+networks:
+  audiosep-net:
+    name: audiosep-net
+    driver: bridge

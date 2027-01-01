@@ -226,6 +226,35 @@ def lock_download_button():
     )
 
 
+def download_zip_job():
+    """Zip the current user's online exports. Desktop never calls this."""
+    import zipfile
+
+    from app_env import data_dir
+    from exports import song_exports_dir
+
+    folder = song_exports_dir()
+    root = data_dir()
+    zip_dir = os.path.join(root, "export")
+    os.makedirs(zip_dir, exist_ok=True)
+    zip_path = os.path.join(zip_dir, "audio-separator.zip")
+    added = 0
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for base in (folder, os.path.join(root, "clean_song_output"), os.path.join(root, "downloads")):
+            if not os.path.isdir(base):
+                continue
+            for dirpath, _dirnames, filenames in os.walk(base):
+                for name in filenames:
+                    path = os.path.join(dirpath, name)
+                    if os.path.abspath(path) == os.path.abspath(zip_path):
+                        continue
+                    archive.write(path, arcname=os.path.relpath(path, root))
+                    added += 1
+    if not added:
+        return _err("download_zip", ValueError("empty"), "Todavía no hay archivos para descargar."), None
+    return _ok("Zip listo. Usá el botón de descarga."), zip_path
+
+
 def open_folder_status(reveal=None):
     """Open the current song folder. Never raises into Gradio."""
     try:
@@ -468,6 +497,80 @@ def _premium_block(feature):
     return None
 
 
+def _web_media_error(path):
+    from app_env import web_mode
+
+    if not web_mode() or not path or not os.path.isfile(str(path)):
+        return None
+    from web_mode import WEB_MAX_SECONDS, WEB_MAX_UPLOAD_BYTES
+    import licensing
+
+    size = os.path.getsize(str(path))
+    if size > WEB_MAX_UPLOAD_BYTES:
+        return "El archivo supera 50 MB. Recortá o comprimí la canción."
+    duration = licensing.media_duration_seconds(path)
+    if duration is not None and duration > WEB_MAX_SECONDS + 0.5:
+        return "Online acepta canciones de hasta 8 minutos."
+    return None
+
+
+def _youtube_blocked_message(error):
+    from app_env import web_mode
+
+    if not web_mode():
+        return None
+    text = str(error or "").lower()
+    needles = (
+        "sign in",
+        "confirm you're",
+        "not a bot",
+        "blocked",
+        "http error 403",
+        "http error 429",
+        "unable to download",
+        "video unavailable",
+    )
+    if any(item in text for item in needles):
+        from web_mode import YOUTUBE_BLOCKED
+
+        return YOUTUBE_BLOCKED
+    return None
+
+
+def _web_slot(kind):
+    from contextlib import nullcontext
+
+    from app_env import web_mode
+
+    if not web_mode():
+        return nullcontext()
+    from web_context import current_user
+    from web_queue import exclusive
+
+    user = current_user()
+    if user is None:
+        raise ValueError("Tenés que entrar de nuevo.")
+    return exclusive(user.user_id, kind)
+
+
+def _web_guard_job(kind):
+    from app_env import web_mode
+
+    if not web_mode():
+        return None
+    from web_context import current_user
+    from web_queue import QueueError, remaining_today
+
+    user = current_user()
+    if user is None:
+        return "Tenés que entrar de nuevo."
+    if remaining_today(user.user_id) <= 0:
+        from web_mode import daily_job_limit
+
+        return f"Llegaste al tope de {daily_job_limit()} trabajos por día. Probá mañana."
+    return None
+
+
 def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     unlock = unlock_download_button()
     blocked = _premium_block("youtube")
@@ -499,6 +602,9 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     video_error = None
     video_path = None
     try:
+        blocked_job = _web_guard_job("youtube")
+        if blocked_job:
+            raise ValueError(blocked_job)
         ident = probe_youtube(url_media)
         line = identity_line(ident["channel"], ident["title"], ident["id"])
         try:
@@ -533,22 +639,28 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         except Exception:
             pass
     except ValueError as error:
+        blocked_msg = _youtube_blocked_message(error)
         return (
             _keep(),
             _keep(),
             gr.update(),
-            _err("audio_downloader", error, "No pude descargar."),
+            status_update(KIND_ERROR, blocked_msg)
+            if blocked_msg
+            else _err("audio_downloader", error, "No pude descargar."),
             unlock,
             gr.update(),
             gr.update(),
             gr.update(),
         )
     except Exception as error:
+        blocked_msg = _youtube_blocked_message(error)
         return (
             _keep(),
             _keep(),
             gr.update(),
-            _err("audio_downloader", error, "No pude descargar."),
+            status_update(KIND_ERROR, blocked_msg)
+            if blocked_msg
+            else _err("audio_downloader", error, "No pude descargar."),
             unlock,
             gr.update(),
             gr.update(),
@@ -857,6 +969,12 @@ def train_rvc_job(
     preset=None,
 ):
     unlock = unlock_train_button()
+    from app_env import web_mode
+
+    if web_mode():
+        from web_mode import DISABLED_TRAIN
+
+        return refresh_library_ui(), status_update(KIND_ERROR, DISABLED_TRAIN), unlock
     blocked = _premium_block("train")
     if blocked:
         return refresh_library_ui(), status_update(KIND_ERROR, blocked), unlock
@@ -939,6 +1057,9 @@ def rvc_job(
     blocked = _premium_block("rvc")
     if blocked:
         return _keep(), _keep(), status_update(KIND_ERROR, blocked), unlock
+    problem = _web_guard_job("convert") or _web_media_error(_gradio_path(audio_path))
+    if problem:
+        return _keep(), _keep(), status_update(KIND_ERROR, problem), unlock
     try:
         progress(0.08, desc="Preparando motor de conversión…")
     except Exception:
@@ -992,21 +1113,22 @@ def rvc_job(
             rms_mix_rate = 0.25
         if not index_path:
             index_rate = 0.0
-        out_path = convert_voice(
-            audio_path,
-            model_path,
-            index_path=index_path,
-            pitch=int(pitch or 0),
-            index_rate=index_rate,
-            f0_method=f0_method or "hybrid",
-            protect=protect,
-            rms_mix_rate=rms_mix_rate,
-            filter_radius=int(filter_radius or 0),
-            auto_pitch=bool(auto_pitch),
-            formant_shift=float(formant_shift or 0.0),
-            post_process=bool(post_process),
-            preview_only=bool(preview_only),
-        )
+        with _web_slot("convert"):
+            out_path = convert_voice(
+                audio_path,
+                model_path,
+                index_path=index_path,
+                pitch=int(pitch or 0),
+                index_rate=index_rate,
+                f0_method=f0_method or "hybrid",
+                protect=protect,
+                rms_mix_rate=rms_mix_rate,
+                filter_radius=int(filter_radius or 0),
+                auto_pitch=bool(auto_pitch),
+                formant_shift=float(formant_shift or 0.0),
+                post_process=bool(post_process),
+                preview_only=bool(preview_only),
+            )
         try:
             progress(1.0, desc="Listo")
         except Exception:
@@ -1047,6 +1169,9 @@ def remix_job(
             pass
         voice_path = _gradio_path(voice_path)
         instrumental_path = _gradio_path(instrumental_path)
+        problem = _web_guard_job("remix")
+        if problem:
+            raise ValueError(problem)
         from app_env import data_dir
 
         cleanup_work_temps()
@@ -1055,15 +1180,16 @@ def remix_job(
         wav_path = os.path.join(out_dir, "remix.wav")
         from remix import remix_to_wav
 
-        remix_to_wav(
-            voice_path,
-            instrumental_path,
-            wav_path,
-            delay_milliseconds=delay_milliseconds or 0,
-            match_duration=bool(match_duration),
-            voice_db=voice_db or 0,
-            instrumental_db=instrumental_db or 0,
-        )
+        with _web_slot("remix"):
+            remix_to_wav(
+                voice_path,
+                instrumental_path,
+                wav_path,
+                delay_milliseconds=delay_milliseconds or 0,
+                match_duration=bool(match_duration),
+                voice_db=voice_db or 0,
+                instrumental_db=instrumental_db or 0,
+            )
         files = convert_format([wav_path], out_dir, target_format or "WAV")
         final = files[0]
         song = current_song_stem(instrumental_path or voice_path)
@@ -1147,7 +1273,8 @@ def chords_job(audio_path, progress=gr.Progress()):
                 pass
             from chords import estimate_song
 
-            text, out_path, _segments = estimate_song(path)
+            with _web_slot("chords"):
+                text, out_path, _segments = estimate_song(path)
             try:
                 progress(0.85, desc="Guardando texto…")
             except Exception:
@@ -1423,6 +1550,9 @@ def lyric_job(
         from lyric_swap import swap_lyrics
         from uvr_runtime import convert_format
 
+        problem = _web_guard_job("lyric")
+        if problem:
+            raise ValueError(problem)
         song_path = _gradio_path(song_path)
         vocal_path = _gradio_path(vocal_path)
         inst_path = _gradio_path(inst_path)
@@ -1448,23 +1578,24 @@ def lyric_job(
         except Exception:
             original_lyrics = None
             phrase_timings = None
-        result = swap_lyrics(
-            lyrics,
-            song_path=song_path,
-            vocal_path=vocal_path,
-            instrumental_path=inst_path,
-            ref_audio_path=ref_audio,
-            mode=mode or "zero-shot",
-            rvc_model=rvc_model,
-            language=language or "es",
-            melody_strength=float(melody_strength or 0),
-            pitch=int(pitch or 0),
-            voice_db=float(voice_db or 0),
-            instrumental_db=float(instrumental_db or 0),
-            original_lyrics=original_lyrics,
-            phrase_timings=phrase_timings,
-            progress=progress,
-        )
+        with _web_slot("lyric"):
+            result = swap_lyrics(
+                lyrics,
+                song_path=song_path,
+                vocal_path=vocal_path,
+                instrumental_path=inst_path,
+                ref_audio_path=ref_audio,
+                mode=mode or "zero-shot",
+                rvc_model=rvc_model,
+                language=language or "es",
+                melody_strength=float(melody_strength or 0),
+                pitch=int(pitch or 0),
+                voice_db=float(voice_db or 0),
+                instrumental_db=float(instrumental_db or 0),
+                original_lyrics=original_lyrics,
+                phrase_timings=phrase_timings,
+                progress=progress,
+            )
         song = current_song_stem(song_path or inst_path or vocal_path)
         voice_label = export_label(song, "letra-voz")
         final_label = export_label(song, "letra-final")

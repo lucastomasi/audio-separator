@@ -6,6 +6,8 @@ async function loadConfig() {
     if (data.price_ars) document.getElementById("ars").textContent = String(data.price_ars);
     if (data.price_usd) document.getElementById("usd").textContent = String(data.price_usd);
     if (data.download_url) document.getElementById("download-btn").href = data.download_url;
+    const online = document.getElementById("online-btn");
+    if (online) online.href = data.online_url || "#";
     if (data.contact_email) {
       const contact = document.getElementById("contact");
       contact.href = "mailto:" + data.contact_email;

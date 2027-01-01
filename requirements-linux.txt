@@ -1,0 +1,22 @@
+# Linux x86_64 CPU stack for the online Docker image.
+# Mac Intel pins stay in requirements-macos.txt / requirements-vc.txt.
+numpy>=1.26,<2
+soundfile
+pedalboard
+yt-dlp==2026.12.12
+tqdm
+gradio==6.20.0
+huggingface-hub>=1.2,<2
+ffmpeg-python
+scipy
+scikit-learn
+requests
+urllib3
+picklescan
+safetensors
+cryptography
+onnxruntime
+faster-whisper==1.2.1
+ctranslate2
+tokenizers>=0.13,<1
+librosa

@@ -14,6 +14,7 @@ TOKEN_COOKIE = "as_token"
 TOKEN_QUERY = "access_token"
 TOKEN_HEADER = "x-audio-separator-token"
 MAX_UPLOAD = "200mb"
+WEB_MAX_UPLOAD = "50mb"
 MAX_N_FFT = 16384
 MAX_DIM_F = 8192
 MAX_DIM_T = 2048
@@ -67,6 +68,13 @@ def _phone_access_enabled():
 
 
 def auth_dependency(request):
+    from app_env import web_mode
+
+    if web_mode():
+        from web_auth import user_from_request
+
+        user = user_from_request(request)
+        return user.email if user else None
     token = os.environ.get(TOKEN_ENV, "")
     if not token:
         return None
@@ -101,6 +109,23 @@ def _output_dirs():
 
 
 def allowed_paths():
+    from app_env import models_dir, server_data_dir, web_mode
+
+    if web_mode():
+        paths = [
+            os.path.join(server_data_dir(), "users"),
+            models_dir(),
+            os.path.join(package_dir(), "pwa"),
+            os.path.join(package_dir(), "assets"),
+        ]
+        demo = os.path.join(package_dir(), "test.mp3")
+        if os.path.isfile(demo):
+            paths.append(demo)
+        for path in paths:
+            if path.endswith("test.mp3"):
+                continue
+            os.makedirs(path, exist_ok=True)
+        return paths
     paths = _output_dirs()
     for path in paths:
         os.makedirs(path, exist_ok=True)

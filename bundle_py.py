@@ -52,4 +52,10 @@ BUNDLE_PY = (
     "vc_quality.py",
     "voice_presets.py",
     "train_quality.py",
+    "web_mode.py",
+    "web_context.py",
+    "web_auth.py",
+    "web_queue.py",
+    "web_cleanup.py",
+    "web_app.py",
 )

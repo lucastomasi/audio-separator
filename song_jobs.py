@@ -76,6 +76,13 @@ def song_job(
     progress=gr.Progress(),
 ):
     unlock = unlock_song_button()
+    from app_env import web_mode
+
+    if web_mode():
+        from ui_status import KIND_ERROR, status_update
+        from web_mode import DISABLED_SONG
+
+        return (None, None, status_update(KIND_ERROR, DISABLED_SONG), unlock)
     import licensing
 
     try:

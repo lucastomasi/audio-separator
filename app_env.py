@@ -20,8 +20,43 @@ def home() -> str:
     return package_dir()
 
 
+def web_mode() -> bool:
+    return (os.environ.get("AUDIO_SEPARATOR_MODE") or "").strip().lower() == "web"
+
+
+def server_data_dir() -> str:
+    """Shared server root in web mode; otherwise the same as data_dir()."""
+    if web_mode():
+        value = os.environ.get("AUDIO_SEPARATOR_DATA") or "/data"
+        path = os.path.abspath(value)
+        os.makedirs(path, exist_ok=True)
+        return path
+    return data_dir()
+
+
+def models_dir() -> str:
+    """Shared UVR/RVC weights. Per-user files never live here."""
+    if web_mode():
+        value = os.environ.get("AUDIO_SEPARATOR_MODELS") or "/models"
+        path = os.path.abspath(value)
+        os.makedirs(path, exist_ok=True)
+        return path
+    return data_dir()
+
+
 def data_dir() -> str:
     """User data. Never the code tree, unless AUDIO_SEPARATOR_DATA overrides it."""
+    if web_mode():
+        root = server_data_dir()
+        try:
+            from web_context import current_user, user_root
+
+            user = current_user()
+        except Exception:
+            user = None
+        if user is not None:
+            return user_root(root, user.user_id)
+        return root
     value = os.environ.get("AUDIO_SEPARATOR_DATA")
     if value:
         path = os.path.abspath(value)

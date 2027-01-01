@@ -63,9 +63,10 @@ class Occupancy:
 
 
 def lock_path() -> Path:
-    from app_env import data_dir
+    from app_env import server_data_dir, web_mode
 
-    path = Path(data_dir()) / "library" / "train_runs" / "occupancy.json"
+    root = server_data_dir() if web_mode() else __import__("app_env").data_dir()
+    path = Path(root) / "library" / "train_runs" / "occupancy.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 

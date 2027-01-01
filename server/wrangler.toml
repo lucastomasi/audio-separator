@@ -27,3 +27,4 @@ DOWNLOAD_URL = "https://github.com/lucastomasi/audio-separator/releases/latest/d
 RESEND_FROM = "Audio Separator <licencias@tudominio.com>"
 CONTACT_EMAIL = "hola@tudominio.com"
 MP_MANAGE_URL = "https://www.mercadopago.com.ar/subscriptions"
+ONLINE_APP_URL = "https://online.tudominio.com"
