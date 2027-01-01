@@ -27,6 +27,12 @@ PUBLIC_PREFIXES = (
     "/apple-touch-icon",
     "/favicon",
     "/sw.js",
+    "/assets/",
+    "/static/",
+    "/gradio_api/startup-events",
+    "/gradio_api/heartbeat",
+    "/theme.css",
+    "/manifest.json",
 )
 
 
@@ -55,9 +61,9 @@ def _redirect(location, headers=None):
 
 
 def _is_public(path: str) -> bool:
-    if path in {"/login", "/logout", "/health", "/login/magic"}:
+    if path in {"/login", "/logout", "/health", "/login/magic", "/theme.css"}:
         return True
-    return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
+    return any(path == prefix or path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
 
 
 def _file_allowed(path: str, user) -> bool:
@@ -245,6 +251,17 @@ def install_gate(app):
 def _ensure_models():
     from install_rvc_assets import first_install_ready, install_first_time_assets
 
+    try:
+        import shutil
+        from app_env import models_dir, package_dir
+
+        src = os.path.join(package_dir(), "mdx_models", "data.json")
+        dest = os.path.join(models_dir(), "uvr", "data.json")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.isfile(src) and not os.path.isfile(dest):
+            shutil.copy2(src, dest)
+    except Exception:
+        pass
     if first_install_ready():
         print("Modelos UVR/RVC listos.", flush=True)
         return

@@ -77,6 +77,20 @@ output_dir = os.path.join(
 os.makedirs(mdxnet_models_dir, exist_ok=True)
 
 
+def refresh_runtime_dirs():
+    """Point UVR folders at shared models and the current user's work dir."""
+    global mdxnet_models_dir, output_dir
+    from app_env import data_dir, models_dir, web_mode
+
+    if not web_mode():
+        return mdxnet_models_dir, output_dir
+    mdxnet_models_dir = os.path.join(models_dir(), "uvr")
+    output_dir = os.path.join(data_dir(), "Trabajos", "Separar")
+    os.makedirs(mdxnet_models_dir, exist_ok=True)
+    os.makedirs(output_dir, exist_ok=True)
+    return mdxnet_models_dir, output_dir
+
+
 def _audio_path(value):
     if not value:
         return None
@@ -89,6 +103,7 @@ def _audio_path(value):
 
 def convert_to_stereo_and_wav(audio_path):
     """UVR/MDX expects 44.1 kHz stereo WAV. YouTube work files are 48 kHz."""
+    refresh_runtime_dirs()
     audio_path = _audio_path(audio_path)
     if not audio_path or not os.path.isfile(audio_path):
         raise ValueError("Falta el archivo de audio.")
@@ -152,6 +167,7 @@ def get_hash(filepath):
 
 
 def _mdx_config_path():
+    refresh_runtime_dirs()
     writable = os.path.join(mdxnet_models_dir, "data.json")
     if os.path.isfile(writable):
         return writable
@@ -160,6 +176,7 @@ def _mdx_config_path():
 
 def ensure_uvr_model(filename, progress=None):
     """Use ONNX already on disk or in the local can. Never download mid-job."""
+    refresh_runtime_dirs()
     dest = os.path.join(mdxnet_models_dir, filename)
     if os.path.isfile(dest) and os.path.getsize(dest) > 0:
         return dest
@@ -211,6 +228,7 @@ def process_uvr_task(
     progress_desc=None,
 ):
 
+    refresh_runtime_dirs()
     torch, ort, _tqdm = _ensure_ml()
     device_base = "cuda" if torch.cuda.is_available() else "cpu"
     logger.info(f"Device: {device_base}")
@@ -490,6 +508,7 @@ DONE_STATUS = "Listo. Las pistas están en Descargas/Audio Separator."
 
 def _drop_separate_work(paths):
     """Delete Trabajos/Separar/<song> after the stems were copied out."""
+    refresh_runtime_dirs()
     root = os.path.abspath(output_dir)
     song_dirs = set()
     for path in paths or []:
@@ -693,6 +712,7 @@ def _sound_separate(
     target_format,
     progress=None,
 ):
+    refresh_runtime_dirs()
     source_name = media_file
     media_file = _audio_path(media_file)
     if not media_file or not os.path.isfile(media_file):

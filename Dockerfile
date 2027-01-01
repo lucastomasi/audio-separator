@@ -1,9 +1,11 @@
 # Online Audio Separator — Linux x86_64 CPU. Models are NOT baked in.
-FROM python:3.12-slim-bookworm
+# Ubuntu base: this Cloud VM can reach archive.ubuntu.com (deb.debian.org is blocked here).
+FROM ubuntu:24.04
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DEBIAN_FRONTEND=noninteractive \
     AUDIO_SEPARATOR_MODE=web \
     AUDIO_SEPARATOR_DATA=/data \
     AUDIO_SEPARATOR_MODELS=/models \
@@ -13,11 +15,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+        python3.12 \
+        python3.12-venv \
+        python3-pip \
         ffmpeg \
         libsndfile1 \
         curl \
         ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sfn /usr/bin/python3.12 /usr/bin/python
 
 WORKDIR /app
 
@@ -48,7 +54,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 EXPOSE 7860
 VOLUME ["/data", "/models"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD curl -fsS http://127.0.0.1:7860/health || exit 1
 
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
