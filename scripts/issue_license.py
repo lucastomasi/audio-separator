@@ -114,6 +114,12 @@ def cmd_issue(args: argparse.Namespace) -> int:
         payload["exp"] = now + int(args.days) * 86400
     elif args.exp:
         payload["exp"] = int(args.exp)
+    if args.sid:
+        payload["sid"] = str(args.sid).strip()
+    if args.pend:
+        payload["pend"] = int(args.pend)
+    elif payload.get("exp"):
+        payload["pend"] = int(payload["exp"]) - 5 * 86400
     private = Ed25519PrivateKey.from_private_bytes(_raw_private(Path(args.private_key)))
     signature = private.sign(canonical_payload(payload))
     key = encode_key(payload, signature)
@@ -148,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     issue.add_argument("--plan", default=PLAN_PREMIUM)
     issue.add_argument("--days", type=int, default=0, help="Vencimiento en días; 0 = sin vencimiento")
     issue.add_argument("--exp", type=int, default=0, help="Vencimiento unix (opcional)")
+    issue.add_argument("--sid", default="", help="Id de suscripción de Mercado Pago")
+    issue.add_argument("--pend", type=int, default=0, help="Fin del período de cobro (unix)")
     issue.add_argument("--out", default="")
     issue.set_defaults(func=cmd_issue)
 

@@ -41,6 +41,21 @@ class PackagingScriptTests(unittest.TestCase):
         self.assertIn("Application Support", env)
         self.assertIn("Audio Separator", env)
 
+    def test_sell_release_scripts_exist(self):
+        build = ROOT / "scripts" / "build_release.sh"
+        upload = ROOT / "scripts" / "upload_github_release.sh"
+        self.assertTrue(build.is_file())
+        self.assertTrue(upload.is_file())
+        text = build.read_text(encoding="utf-8")
+        self.assertIn("hdiutil create", text)
+        self.assertIn("Completar instalación", text)
+        self.assertIn("sin pesos", text.lower())
+        self.assertNotIn("falta mdx_models", text)
+        vender = (ROOT / "docs" / "VENDER.md").read_text(encoding="utf-8")
+        self.assertIn("PREMIUM_ARS_AMOUNT", vender)
+        self.assertIn("LICENSE_PRIVATE_KEY", vender)
+        self.assertIn("clic derecho", vender.lower())
+
     def test_app_icon_assets_exist(self):
         self.assertTrue((ROOT / "assets" / "app_icon.icns").is_file())
         self.assertTrue((ROOT / "assets" / "app_icon.png").is_file())

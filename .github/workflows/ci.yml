@@ -48,3 +48,16 @@ jobs:
           torch torchaudio onnxruntime
           cryptography imageio-ffmpeg
       - run: PYTHONPATH=. python -m unittest discover -s tests -q
+
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
+        working-directory: server
