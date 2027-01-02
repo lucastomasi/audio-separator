@@ -106,6 +106,24 @@ class PersistAndIdentityTests(unittest.TestCase):
         self.assertEqual(saved.get("clip_start"), 0)
         self.assertIsNone(saved.get("last_youtube_id"))
 
+    def test_persist_reuses_same_bytes_instead_of_chaining_subido(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        downloads = os.path.join(tmp.name, "downloads")
+        os.makedirs(downloads)
+        original = os.path.join(downloads, "tema.wav")
+        with open(original, "wb") as handle:
+            handle.write(b"same-bytes")
+        incoming = os.path.join(tmp.name, "tema.wav")
+        with open(incoming, "wb") as handle:
+            handle.write(b"same-bytes")
+        with mock.patch("youtube_lib.downloads_dir", return_value=downloads):
+            saved = app_jobs.persist_audio_file(incoming, orig_name="tema-subido.wav")
+        self.assertEqual(os.path.realpath(saved), os.path.realpath(original))
+        self.assertFalse(
+            any(name.startswith("tema-subido") for name in os.listdir(downloads))
+        )
+
     def test_reset_sets_boot_empty(self):
         saved = {}
 

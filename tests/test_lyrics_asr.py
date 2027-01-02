@@ -150,6 +150,21 @@ class TranscribeJobTests(unittest.TestCase):
         text = status.get("value", status) if isinstance(status, dict) else str(status)
         self.assertIn("Letra original", str(text))
 
+    def test_quiet_transcribe_does_not_clobber_status(self):
+        import app_jobs
+
+        with mock.patch("app_jobs._premium_block", return_value=None):
+            with mock.patch(
+                "app_jobs._vocal_for_lyrics",
+                side_effect=ValueError(lyrics_asr.MISSING_ASR),
+            ):
+                original, nueva, status = app_jobs.transcribe_lyrics_job(
+                    "/tmp/song.wav", "/tmp/voz.wav", None, "es", quiet=True
+                )
+        self.assertIsNotNone(original)
+        self.assertIsNotNone(nueva)
+        self.assertIsInstance(status, dict)
+
     def test_transcribe_error_keeps_boxes(self):
         import app_jobs
 

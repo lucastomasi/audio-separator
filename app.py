@@ -2164,6 +2164,18 @@ def get_gui():
                 status_txt = status_update(KIND_OK, _install_status_line())
             else:
                 status_txt = status_update(KIND_OK, READY_STATUS)
+            vocal = servable_media(meta.get("last_vocal_path"))
+            inst = None
+            if vocal:
+                folder = os.path.dirname(vocal)
+                stem_name = os.path.splitext(os.path.basename(vocal))[0]
+                for candidate in (
+                    os.path.join(folder, stem_name.replace("-voz", "-instrumental") + os.path.splitext(vocal)[1]),
+                    os.path.join(folder, stem_name.replace("-voz", "-instrumental") + ".wav"),
+                ):
+                    if os.path.isfile(candidate):
+                        inst = candidate
+                        break
             return (
                 rvc_upd,
                 last_vid,
@@ -2173,6 +2185,12 @@ def get_gui():
                 status_txt,
                 rvc_on,
                 chords_on,
+                vocal,
+                vocal,
+                vocal,
+                inst,
+                inst,
+                song,
             )
 
         app.load(
@@ -2186,6 +2204,12 @@ def get_gui():
                 status,
                 rvc_btn,
                 chords_btn,
+                rvc_in,
+                remix_voice,
+                lyric_vocal,
+                remix_inst,
+                lyric_inst,
+                lyric_song,
             ],
         )
         app.load(
@@ -2490,8 +2514,13 @@ def get_gui():
             lyric_song,
             show_progress="hidden",
         )
+        def _transcribe_after_vocal(song, vocal, inst, lang, progress=gr.Progress()):
+            return transcribe_lyrics_job(
+                song, vocal, inst, lang, progress=progress, quiet=True
+            )
+
         lyric_transcribe_event = lyric_vocal.change(
-            transcribe_lyrics_job,
+            _transcribe_after_vocal,
             inputs=[lyric_song, lyric_vocal, lyric_inst, lyric_lang],
             outputs=[lyric_original, lyric_text, status],
             show_progress="full",
@@ -2641,6 +2670,7 @@ HEAVY_HANDLERS = {
     "batch_separate_job",
     "lyric_job",
     "transcribe_lyrics_job",
+    "_transcribe_after_vocal",
     "install_tts_job",
     "install_asr_job",
     "apply_update_job",
