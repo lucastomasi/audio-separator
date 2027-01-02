@@ -105,6 +105,14 @@ class OccupancyTests(unittest.TestCase):
         self.assertIn("YouTube", str(ctx.exception))
         occupancy.release(occupancy.HOLD_YOUTUBE)
 
+    def test_omni_blocks_convert(self):
+        with mock.patch.object(occupancy, "_ps_commands", return_value=""):
+            occupancy.acquire(occupancy.HOLD_OMNI)
+            with self.assertRaises(ValueError) as ctx:
+                occupancy.acquire(occupancy.HOLD_CONVERT)
+        self.assertIn("VoiceStudio", str(ctx.exception))
+        occupancy.release(occupancy.HOLD_OMNI)
+
     def test_idle_infer_worker_is_not_busy_convert(self):
         """Warm or leftover infer_worker.py must not block Separar/Entrenar."""
         ps = "/path/.venv-vc/bin/python -u /app/third_party/vc/infer_worker.py\n"

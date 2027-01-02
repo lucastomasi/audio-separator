@@ -308,15 +308,24 @@ def swap_lyrics(
     clips = []
     mode_key = (mode or "zero-shot").lower()
     use_rvc = "rvc" in mode_key or "biblioteca" in mode_key
+    use_studio = "voicestudio" in mode_key or "omnivoice" in mode_key
     needs_tts = any(not unchanged for _line, _start, _end, unchanged in assigned)
     remote = False
     try:
         import voicestudio
 
-        remote = voicestudio.enabled()
+        if use_studio:
+            remote = voicestudio.local_ready() or voicestudio.remote_ready()
+        else:
+            remote = voicestudio.remote_ready() and not voicestudio.local_ready()
     except Exception:
         remote = False
-    if needs_tts and not remote:
+    if needs_tts and use_studio and not remote:
+        raise ValueError(
+            "Falta el motor VoiceStudio. Pulsá Instalar motor VoiceStudio "
+            "en Ajustes > Instalación."
+        )
+    if needs_tts and not remote and not use_studio:
         if use_rvc and not (
             tts_clone.chatterbox_ready()
             or tts_clone.piper_ready()
@@ -344,18 +353,25 @@ def swap_lyrics(
         except ImportError:
             pass
         used_remote = False
-        if remote:
+        if use_studio or remote:
             try:
                 import voicestudio
 
                 if use_rvc:
                     voicestudio.speak(line, raw, language=language or "es")
                 elif ref:
-                    voicestudio.clone(line, ref, raw, language=language or "es")
+                    ref_text = None
+                    if original_lines and index < len(original_lines):
+                        ref_text = original_lines[index]
+                    voicestudio.clone(
+                        line, ref, raw, language=language or "es", ref_text=ref_text
+                    )
                 else:
                     voicestudio.speak(line, raw, language=language or "es")
                 used_remote = True
             except Exception:
+                if use_studio:
+                    raise
                 used_remote = False
         if not used_remote:
             tts_clone.synthesize_line(
@@ -638,16 +654,25 @@ def regenerate_line(
     _copy_vocal_slice(session["vocal_orig"], start, end, orig_slice)
     raw = os.path.join(work, f"line_{idx:03d}_regen_raw.wav")
     use_rvc = "rvc" in (mode or "").lower() or "biblioteca" in (mode or "").lower()
+    use_studio = "voicestudio" in (mode or "").lower() or "omnivoice" in (mode or "").lower()
     ref = ref_audio_path if ref_audio_path and os.path.isfile(str(ref_audio_path)) else None
     if not ref:
         ref = _ref_clip(session["vocal_orig"], os.path.join(work, "ref.wav"))
-    tts_clone.synthesize_line(
-        text,
-        mode="piper" if use_rvc else "chatterbox",
-        ref_audio_path=ref,
-        language=language or "es",
-        out_path=raw,
-    )
+    if use_studio:
+        import voicestudio
+
+        if ref:
+            voicestudio.clone(text, ref, raw, language=language or "es")
+        else:
+            voicestudio.speak(text, raw, language=language or "es")
+    else:
+        tts_clone.synthesize_line(
+            text,
+            mode="piper" if use_rvc else "chatterbox",
+            ref_audio_path=ref,
+            language=language or "es",
+            out_path=raw,
+        )
     sung = os.path.join(work, f"line_{idx:03d}_regen_sung.wav")
     fitted = os.path.join(work, f"line_{idx:03d}_regen.wav")
     try:

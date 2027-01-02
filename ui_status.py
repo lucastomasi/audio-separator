@@ -24,6 +24,7 @@ RUN_CHORDS = "Estimando acordes… puede tardar un minuto en Intel. No cierres l
 RUN_LYRIC = "Cambiando la letra… puede tardar varios minutos en Intel. No cierres la ventana."
 RUN_SONG = "Generando canción… en CPU tarda varios minutos. No cierres la ventana."
 RUN_INSTALL_SONG = "Instalando el generador… baja varios GB, puede tardar."
+RUN_INSTALL_OMNI = "Instalando VoiceStudio… baja el motor y los pesos, puede tardar."
 RUN_TRANSCRIBE = "Transcribiendo la letra original… puede tardar un minuto en Intel."
 RUN_TTS_INSTALL = "Instalando voces TTS… solo baja lo que falte."
 RUN_ASR_INSTALL = "Instalando el transcriptor de letra… solo baja lo que falte."
@@ -47,6 +48,9 @@ MSG_CHORDS = "No se pudieron estimar los acordes."
 MSG_LYRIC = "No se pudo cambiar la letra."
 MSG_SONG = "No se pudo generar la canción."
 MSG_INSTALL_SONG = "Falló la instalación del generador. Pulsá Instalar generador de nuevo."
+MSG_INSTALL_OMNI = (
+    "Falló la instalación de VoiceStudio. Pulsá Instalar motor VoiceStudio de nuevo."
+)
 MSG_TRANSCRIBE = "No se pudo transcribir la letra original."
 MSG_TTS_INSTALL = "Falló la instalación de voces TTS."
 MSG_ASR_INSTALL = "Falló la instalación del transcriptor."

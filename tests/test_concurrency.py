@@ -30,6 +30,8 @@ class ConcurrencyConfigTests(unittest.TestCase):
         self.assertIn("sound_separate", found)
         self.assertIn("rvc_job", found)
         self.assertIn("audio_downloader", found)
+        self.assertIn("clone_voicestudio_job", found)
+        self.assertIn("install_omni_job", found)
         for name, (cid, limit, queued) in found.items():
             self.assertEqual(cid, HEAVY_CONCURRENCY_ID, name)
             self.assertEqual(limit, 1, name)

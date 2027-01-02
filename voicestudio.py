@@ -1,36 +1,28 @@
-"""Optional VoiceStudio remote engine. Off by default. Local TTS/ASR stay default.
+"""Local VoiceStudio / OmniVoice engine. Remote URL/key is a hidden fallback.
 
-VoiceStudio is the owner's self-hosted server (OpenAI-compatible TTS plus clone,
-profiles, and transcription). Spanish OmniVoice on that server is non-commercial:
-this hook is labelled solo uso personal and is never required.
-
-The URL and API key live in Application Support. The key is never logged.
+The engine runs on this Mac in .venv-omni. Weights live in Application Support.
+Spanish OmniVoice weights are CC-BY-NC: labelled solo uso personal.
 """
 from __future__ import annotations
 
 import json
 import os
-import time
-import urllib.error
-import urllib.request
+import wave
 from pathlib import Path
 
 SETTINGS_NAME = "voicestudio.json"
-DEFAULT_TIMEOUT = 45
-HEALTH_TIMEOUT = 12
-MAX_RETRIES = 4
 SHORT_TEXT = 280
-RETRY_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504, 524})
 
 MSG_OFF = (
-    "VoiceStudio está apagado. En Ajustes → VoiceStudio podés activarlo "
-    "(solo uso personal)."
+    "VoiceStudio no está instalado. En Ajustes → Instalación pulsá "
+    "Instalar motor VoiceStudio."
 )
-MSG_CONFIG = "Falta la URL o la clave de VoiceStudio. Guardalas en Ajustes."
+MSG_CONFIG = MSG_OFF
 MSG_PERSONAL = (
-    "VoiceStudio / OmniVoice: solo uso personal. El motor de español no es "
-    "comercial. Los motores locales siguen siendo el predeterminado."
+    "VoiceStudio / OmniVoice: solo uso personal. Los pesos de OmniVoice "
+    "son CC-BY-NC. Corre en esta Mac, sin servidor remoto."
 )
+INSTALL_LABEL = "Instalar motor VoiceStudio"
 
 
 def settings_path() -> Path:
@@ -40,7 +32,7 @@ def settings_path() -> Path:
 
 
 def _empty() -> dict:
-    return {"enabled": False, "url": "", "api_key": ""}
+    return {"enabled": True, "url": "", "api_key": ""}
 
 
 def load_settings() -> dict:
@@ -52,7 +44,7 @@ def load_settings() -> dict:
         except (OSError, json.JSONDecodeError):
             loaded = {}
         if isinstance(loaded, dict):
-            data["enabled"] = bool(loaded.get("enabled"))
+            data["enabled"] = bool(loaded.get("enabled", True))
             data["url"] = str(loaded.get("url") or "").strip()
             data["api_key"] = str(loaded.get("api_key") or "").strip()
     env_url = (os.environ.get("AUDIO_SEPARATOR_VOICESTUDIO_URL") or "").strip()
@@ -81,117 +73,46 @@ def save_settings(*, enabled=None, url=None, api_key=None) -> dict:
     return current
 
 
-def enabled() -> bool:
+def local_ready() -> bool:
+    try:
+        from omnivoice_runner import voicestudio_ready
+
+        return voicestudio_ready()
+    except Exception:
+        return False
+
+
+def remote_ready() -> bool:
     data = load_settings()
-    return bool(data.get("enabled") and data.get("url") and data.get("api_key"))
+    return bool(data.get("url") and data.get("api_key"))
+
+
+def enabled() -> bool:
+    return local_ready() or remote_ready()
 
 
 def status_markdown() -> str:
-    data = load_settings()
-    if not data.get("enabled"):
+    if local_ready():
+        return "**VoiceStudio:** motor local listo. " + MSG_PERSONAL
+    try:
+        from omnivoice_runner import engine_ready, missing_models
+
+        if engine_ready() and missing_models():
+            return (
+                "**VoiceStudio:** faltan pesos. Pulsá "
+                f"{INSTALL_LABEL}. " + MSG_PERSONAL
+            )
+    except Exception:
+        pass
+    if remote_ready():
         return (
-            "**VoiceStudio:** apagado. " + MSG_PERSONAL
+            "**VoiceStudio:** motor local no instalado; hay un respaldo remoto "
+            "oculto. " + MSG_PERSONAL
         )
-    if not data.get("url") or not data.get("api_key"):
-        return "**VoiceStudio:** falta URL o clave. " + MSG_PERSONAL
     return (
-        f"**VoiceStudio:** activo en `{_safe_host(data['url'])}`. "
-        + MSG_PERSONAL
+        "**VoiceStudio:** no instalado. Pulsá "
+        f"{INSTALL_LABEL} en Ajustes → Instalación. " + MSG_PERSONAL
     )
-
-
-def _safe_host(url: str) -> str:
-    text = str(url or "").strip()
-    for prefix in ("https://", "http://"):
-        if text.lower().startswith(prefix):
-            text = text[len(prefix) :]
-            break
-    return text.split("/", 1)[0] or "(sin URL)"
-
-
-def _base_url() -> str:
-    url = load_settings().get("url") or ""
-    if not url:
-        raise ValueError(MSG_CONFIG)
-    if not (url.startswith("http://") or url.startswith("https://")):
-        raise ValueError("La URL de VoiceStudio tiene que empezar con http:// o https://.")
-    return url.rstrip("/")
-
-
-def _headers(extra=None) -> dict:
-    key = load_settings().get("api_key") or ""
-    if not key:
-        raise ValueError(MSG_CONFIG)
-    headers = {
-        "Authorization": f"Bearer {key}",
-        "User-Agent": "AudioSeparator-VoiceStudio",
-    }
-    if extra:
-        headers.update(extra)
-    return headers
-
-
-def _redact(text: str) -> str:
-    key = load_settings().get("api_key") or ""
-    out = str(text or "")
-    if key:
-        out = out.replace(key, "***")
-    return out
-
-
-def _request(method, path, *, data=None, headers=None, timeout=DEFAULT_TIMEOUT, raw=False):
-    url = _base_url() + path
-    req_headers = _headers(headers)
-    body = data
-    if isinstance(data, (dict, list)):
-        body = json.dumps(data).encode("utf-8")
-        req_headers.setdefault("Content-Type", "application/json")
-    request = urllib.request.Request(url, data=body, headers=req_headers, method=method)
-    last_error = None
-    for attempt in range(MAX_RETRIES):
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                payload = response.read()
-                if raw:
-                    return payload, response.headers.get("Content-Type", "")
-                if not payload:
-                    return {}
-                try:
-                    return json.loads(payload.decode("utf-8"))
-                except json.JSONDecodeError:
-                    return {"raw": payload}
-        except urllib.error.HTTPError as exc:
-            last_error = exc
-            if exc.code not in RETRY_STATUSES or attempt == MAX_RETRIES - 1:
-                detail = ""
-                try:
-                    detail = exc.read().decode("utf-8", "replace")[:180]
-                except Exception:
-                    detail = ""
-                raise ValueError(
-                    _redact(
-                        f"VoiceStudio respondió {exc.code}. "
-                        + (detail or "Reintentá en un rato.")
-                    )
-                ) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            last_error = exc
-            if attempt == MAX_RETRIES - 1:
-                raise ValueError(
-                    "VoiceStudio no respondió. Revisá la URL en Ajustes "
-                    "(el servidor cambia de dirección seguido)."
-                ) from None
-        time.sleep(min(8, 1.5 * (attempt + 1)))
-    raise ValueError(_redact(str(last_error) or "VoiceStudio no respondió."))
-
-
-def health() -> dict:
-    if not enabled() and not (load_settings().get("url") and load_settings().get("api_key")):
-        raise ValueError(MSG_CONFIG)
-    payload = _request("GET", "/health", timeout=HEALTH_TIMEOUT)
-    if isinstance(payload, dict):
-        return payload
-    return {"ok": True}
 
 
 def _chunks(text: str) -> list[str]:
@@ -214,10 +135,218 @@ def _chunks(text: str) -> list[str]:
     return parts
 
 
+def _concat_wavs(paths, dest):
+    if len(paths) == 1:
+        with open(paths[0], "rb") as src, open(dest, "wb") as out:
+            out.write(src.read())
+        return dest
+    frames = []
+    params = None
+    for path in paths:
+        with wave.open(path, "rb") as handle:
+            if params is None:
+                params = handle.getparams()
+            frames.append(handle.readframes(handle.getnframes()))
+    with wave.open(dest, "wb") as out:
+        out.setparams(params)
+        for chunk in frames:
+            out.writeframes(chunk)
+    return dest
+
+
+def _ref_text_for(ref_audio: str, ref_text: str | None = None) -> str:
+    text = str(ref_text or "").strip()
+    if text:
+        return text
+    try:
+        from lyrics_asr import transcribe_vocal, transcript_text as _transcript_text
+
+        transcript_text = _transcript_text
+
+        payload = transcribe_vocal(ref_audio, language="es")
+        text = transcript_text(payload)
+        if text:
+            return text
+    except Exception:
+        pass
+    raise ValueError(
+        "Para clonar hace falta transcribir la referencia. "
+        "Instalá el transcriptor en Ajustes."
+    )
+
+
+def _local_speak(text, dest, *, language="es", instruct=None, ref_audio=None, ref_text=None):
+    from omnivoice_runner import synthesize
+
+    chunks = _chunks(text)
+    if not chunks:
+        raise ValueError("Escribí un texto.")
+    dest = os.path.abspath(dest)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    if len(chunks) == 1:
+        return synthesize(
+            chunks[0],
+            dest,
+            ref_audio=ref_audio,
+            ref_text=ref_text,
+            instruct=instruct,
+            language=language or "es",
+        )
+    pieces = []
+    tmp_dir = dest + ".parts"
+    os.makedirs(tmp_dir, exist_ok=True)
+    try:
+        for index, chunk in enumerate(chunks):
+            part = os.path.join(tmp_dir, f"{index:03d}.wav")
+            synthesize(
+                chunk,
+                part,
+                ref_audio=ref_audio,
+                ref_text=ref_text,
+                instruct=instruct,
+                language=language or "es",
+            )
+            pieces.append(part)
+        _concat_wavs(pieces, dest)
+    finally:
+        for name in os.listdir(tmp_dir) if os.path.isdir(tmp_dir) else []:
+            try:
+                os.remove(os.path.join(tmp_dir, name))
+            except OSError:
+                pass
+        try:
+            os.rmdir(tmp_dir)
+        except OSError:
+            pass
+    if not os.path.isfile(dest) or os.path.getsize(dest) < 44:
+        raise ValueError("VoiceStudio no produjo audio.")
+    return dest
+
+
 def speak(text: str, dest: str, *, voice: str = "alloy", language: str = "es") -> str:
-    """OpenAI-compatible TTS. Short texts, retries on cold-start 524."""
-    if not enabled():
+    if local_ready():
+        instruct = None
+        if voice and voice not in ("alloy", "auto", ""):
+            instruct = voice
+        return _local_speak(text, dest, language=language, instruct=instruct)
+    if remote_ready():
+        return _remote_speak(text, dest, voice=voice, language=language)
+    raise ValueError(MSG_OFF)
+
+
+def clone(text: str, ref_audio: str, dest: str, *, language: str = "es", ref_text: str | None = None) -> str:
+    text = str(text or "").strip()
+    if not text:
+        raise ValueError("Escribí un texto.")
+    if not ref_audio or not os.path.isfile(ref_audio):
+        raise ValueError("Falta el audio de referencia para clonar.")
+    if local_ready():
+        transcript = _ref_text_for(ref_audio, ref_text)
+        return _local_speak(
+            text, dest, language=language, ref_audio=ref_audio, ref_text=transcript
+        )
+    if remote_ready():
+        return _remote_clone(text, ref_audio, dest, language=language)
+    raise ValueError(MSG_OFF)
+
+
+def design(text: str, dest: str, *, instruct: str, language: str = "es") -> str:
+    if not local_ready():
         raise ValueError(MSG_OFF)
+    instruct = str(instruct or "").strip()
+    if not instruct:
+        raise ValueError("Describí la voz (por ejemplo: female, low pitch).")
+    return _local_speak(text, dest, language=language, instruct=instruct)
+
+
+def create_clone_profile(name: str, ref_audio: str) -> dict:
+    if not ref_audio or not os.path.isfile(ref_audio):
+        raise ValueError("Falta el audio de referencia.")
+    return {"ok": True, "name": str(name or "voz"), "local": True}
+
+
+def transcribe(audio_path: str, *, language: str | None = "es") -> str:
+    if remote_ready() and not local_ready():
+        return _remote_transcribe(audio_path, language=language)
+    raise ValueError(
+        "VoiceStudio local no transcribe. Usá el transcriptor de la app."
+    )
+
+
+def health() -> dict:
+    if local_ready():
+        return {"ok": True, "engine": "local"}
+    if remote_ready():
+        return _remote_health()
+    raise ValueError(MSG_OFF)
+
+
+# --- hidden remote fallback (env / leftover settings only) -----------------
+
+def _remote_speak(text, dest, *, voice="alloy", language="es"):
+    return _remote_request_audio(
+        text, dest, path="/v1/audio/speech", language=language, voice=voice
+    )
+
+
+def _remote_clone(text, ref_audio, dest, *, language="es"):
+    import urllib.request
+
+    dest = os.path.abspath(dest)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    boundary = "----AudioSeparatorVoiceStudio"
+    with open(ref_audio, "rb") as handle:
+        audio_bytes = handle.read()
+    body = _multipart(
+        {"text": text[:SHORT_TEXT], "language": language or "es", "kind": "clone"},
+        "ref_audio",
+        os.path.basename(ref_audio),
+        audio_bytes,
+        boundary,
+    )
+    payload = _remote_http(
+        "POST",
+        "/generate",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        raw=True,
+    )
+    if not payload or len(payload) < 44:
+        raise ValueError("VoiceStudio no produjo el clon.")
+    with open(dest, "wb") as handle:
+        handle.write(payload)
+    return dest
+
+
+def _remote_transcribe(audio_path, *, language="es"):
+    if not audio_path or not os.path.isfile(audio_path):
+        raise ValueError("Falta el audio para transcribir.")
+    boundary = "----AudioSeparatorVoiceStudioASR"
+    with open(audio_path, "rb") as handle:
+        audio_bytes = handle.read()
+    fields = {"model": "whisper-1"}
+    if language:
+        fields["language"] = language
+    body = _multipart(fields, "file", os.path.basename(audio_path), audio_bytes, boundary)
+    payload = _remote_http(
+        "POST",
+        "/v1/audio/transcriptions",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    if isinstance(payload, dict):
+        text = str(payload.get("text") or "").strip()
+        if text:
+            return text
+    raise ValueError("VoiceStudio no devolvió letra.")
+
+
+def _remote_health():
+    payload = _remote_http("GET", "/health")
+    return payload if isinstance(payload, dict) else {"ok": True}
+
+
+def _remote_request_audio(text, dest, *, path, language, voice):
     chunks = _chunks(text)
     if not chunks:
         raise ValueError("Escribí un texto.")
@@ -228,9 +357,9 @@ def speak(text: str, dest: str, *, voice: str = "alloy", language: str = "es") -
     os.makedirs(tmp_dir, exist_ok=True)
     try:
         for index, chunk in enumerate(chunks):
-            payload, _ctype = _request(
+            payload = _remote_http(
                 "POST",
-                "/v1/audio/speech",
+                path,
                 data={
                     "model": "omnivoice",
                     "input": chunk,
@@ -238,7 +367,6 @@ def speak(text: str, dest: str, *, voice: str = "alloy", language: str = "es") -
                     "response_format": "wav",
                     "language": language or "es",
                 },
-                timeout=DEFAULT_TIMEOUT,
                 raw=True,
             )
             if not payload or len(payload) < 44:
@@ -258,98 +386,52 @@ def speak(text: str, dest: str, *, voice: str = "alloy", language: str = "es") -
             os.rmdir(tmp_dir)
         except OSError:
             pass
-    if not os.path.isfile(dest) or os.path.getsize(dest) < 44:
-        raise ValueError("VoiceStudio no produjo audio.")
     return dest
 
 
-def clone(text: str, ref_audio: str, dest: str, *, language: str = "es") -> str:
-    """Clone with POST /generate and a local reference clip. Never uploads more than needed."""
-    if not enabled():
+def _remote_http(method, path, *, data=None, headers=None, raw=False):
+    import urllib.error
+    import urllib.request
+
+    settings = load_settings()
+    url = (settings.get("url") or "").rstrip("/")
+    key = settings.get("api_key") or ""
+    if not url or not key:
         raise ValueError(MSG_OFF)
-    text = str(text or "").strip()
-    if not text:
-        raise ValueError("Escribí un texto.")
-    if not ref_audio or not os.path.isfile(ref_audio):
-        raise ValueError("Falta el audio de referencia para clonar.")
-    dest = os.path.abspath(dest)
-    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
-    boundary = "----AudioSeparatorVoiceStudio"
-    filename = os.path.basename(ref_audio)
-    with open(ref_audio, "rb") as handle:
-        audio_bytes = handle.read()
-    fields = {
-        "text": text[:SHORT_TEXT],
-        "language": language or "es",
-        "kind": "clone",
+    req_headers = {
+        "Authorization": f"Bearer {key}",
+        "User-Agent": "AudioSeparator-VoiceStudio",
     }
-    body = _multipart(fields, "ref_audio", filename, audio_bytes, boundary)
-    payload, _ctype = _request(
-        "POST",
-        "/generate",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        timeout=max(DEFAULT_TIMEOUT, 60),
-        raw=True,
-    )
-    if not payload or len(payload) < 44:
-        raise ValueError("VoiceStudio no produjo el clon.")
-    with open(dest, "wb") as handle:
-        handle.write(payload)
-    return dest
-
-
-def create_clone_profile(name: str, ref_audio: str) -> dict:
-    if not enabled():
-        raise ValueError(MSG_OFF)
-    if not ref_audio or not os.path.isfile(ref_audio):
-        raise ValueError("Falta el audio de referencia.")
-    boundary = "----AudioSeparatorVoiceStudioProfile"
-    with open(ref_audio, "rb") as handle:
-        audio_bytes = handle.read()
-    body = _multipart(
-        {"name": str(name or "voz"), "kind": "clone"},
-        "ref_audio",
-        os.path.basename(ref_audio),
-        audio_bytes,
-        boundary,
-    )
-    payload = _request(
-        "POST",
-        "/profiles",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        timeout=DEFAULT_TIMEOUT,
-    )
-    return payload if isinstance(payload, dict) else {"ok": True}
-
-
-def transcribe(audio_path: str, *, language: str | None = "es") -> str:
-    if not enabled():
-        raise ValueError(MSG_OFF)
-    if not audio_path or not os.path.isfile(audio_path):
-        raise ValueError("Falta el audio para transcribir.")
-    boundary = "----AudioSeparatorVoiceStudioASR"
-    with open(audio_path, "rb") as handle:
-        audio_bytes = handle.read()
-    fields = {"model": "whisper-1"}
-    if language:
-        fields["language"] = language
-    body = _multipart(
-        fields, "file", os.path.basename(audio_path), audio_bytes, boundary
-    )
-    payload = _request(
-        "POST",
-        "/v1/audio/transcriptions",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        timeout=max(DEFAULT_TIMEOUT, 90),
-    )
-    if isinstance(payload, dict):
-        text = str(payload.get("text") or "").strip()
-        if text:
-            return text
-    raise ValueError("VoiceStudio no devolvió letra.")
+    if headers:
+        req_headers.update(headers)
+    body = data
+    if isinstance(data, (dict, list)):
+        body = json.dumps(data).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+    request = urllib.request.Request(url + path, data=body, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            payload = response.read()
+            if raw:
+                return payload
+            if not payload:
+                return {}
+            try:
+                return json.loads(payload.decode("utf-8"))
+            except json.JSONDecodeError:
+                return {"raw": payload}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:180]
+        except Exception:
+            detail = ""
+        text = f"VoiceStudio respondió {exc.code}. " + (detail or "Reintentá.")
+        if key:
+            text = text.replace(key, "***")
+        raise ValueError(text) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ValueError("VoiceStudio remoto no respondió.") from None
 
 
 def _multipart(fields, file_field, filename, blob, boundary) -> bytes:
@@ -372,24 +454,3 @@ def _multipart(fields, file_field, filename, blob, boundary) -> bytes:
     lines.append(b"\r\n")
     lines.append(f"--{boundary}--\r\n".encode("utf-8"))
     return b"".join(lines)
-
-
-def _concat_wavs(paths, dest):
-    if len(paths) == 1:
-        with open(paths[0], "rb") as src, open(dest, "wb") as out:
-            out.write(src.read())
-        return dest
-    import wave
-
-    frames = []
-    params = None
-    for path in paths:
-        with wave.open(path, "rb") as handle:
-            if params is None:
-                params = handle.getparams()
-            frames.append(handle.readframes(handle.getnframes()))
-    with wave.open(dest, "wb") as out:
-        out.setparams(params)
-        for chunk in frames:
-            out.writeframes(chunk)
-    return dest

@@ -426,7 +426,7 @@ def transcribe_vocal(
         try:
             import voicestudio
 
-            if voicestudio.enabled():
+            if voicestudio.remote_ready() and not voicestudio.local_ready():
                 text = voicestudio.transcribe(
                     audio_path, language=None if not language or language == "auto" else language
                 )

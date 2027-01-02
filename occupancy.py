@@ -17,6 +17,7 @@ HOLD_CHORDS = "chords"
 HOLD_LYRIC = "lyric"
 HOLD_SONG = "song"
 HOLD_YOUTUBE = "youtube"
+HOLD_OMNI = "omni"
 
 MSG_TRAIN = "Hay un entrenamiento en curso. Convertir está bloqueado."
 MSG_CONVERT = "Hay una conversión en curso. Esperá a que termine."
@@ -25,6 +26,7 @@ MSG_CHORDS = "Se están estimando acordes. Esperá a que termine."
 MSG_LYRIC = "Se está cambiando la letra. Esperá a que termine."
 MSG_SONG = "Se está generando una canción. Esperá a que termine."
 MSG_YOUTUBE = "Se está descargando de YouTube. Esperá a que termine."
+MSG_OMNI = "VoiceStudio está generando audio. Esperá a que termine."
 
 _MESSAGES = {
     HOLD_TRAIN: MSG_TRAIN,
@@ -34,6 +36,7 @@ _MESSAGES = {
     HOLD_LYRIC: MSG_LYRIC,
     HOLD_SONG: MSG_SONG,
     HOLD_YOUTUBE: MSG_YOUTUBE,
+    HOLD_OMNI: MSG_OMNI,
 }
 
 MSG_CANCELLED = "Cancelado."
@@ -321,6 +324,12 @@ def cancel_current(timeout: float = 2.0) -> bool:
                 stop_vc_worker()
             except Exception:
                 pass
+            try:
+                from omnivoice_runner import stop_omni_worker
+
+                stop_omni_worker()
+            except Exception:
+                pass
             return False
         locked = snap
     pid = locked.pid
@@ -339,6 +348,12 @@ def cancel_current(timeout: float = 2.0) -> bool:
             from ace_runner import stop_song_worker
 
             stop_song_worker()
+        except Exception:
+            pass
+        try:
+            from omnivoice_runner import stop_omni_worker
+
+            stop_omni_worker()
         except Exception:
             pass
         return True

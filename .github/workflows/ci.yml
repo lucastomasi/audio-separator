@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +28,7 @@ jobs:
           python -m pip install -U pip
           python -m pip install --dry-run -r requirements-macos.txt
           python -m pip install --dry-run -r requirements-vc.txt
+          python -m pip install --dry-run -r requirements-omni.txt
       - name: Intel x86_64 wheels exist for pinned binaries
         run: |
           python -m pip download -d /tmp/intel-wheels --no-deps \
@@ -38,6 +39,10 @@ jobs:
             --python-version 312 --platform macosx_10_14_x86_64 \
             --implementation cp --abi cp312 --only-binary=:all: \
             faiss-cpu==1.10.0 numba==0.60.0 llvmlite==0.43.0
+          python -m pip download -d /tmp/intel-wheels --no-deps \
+            --python-version 312 --platform macosx_10_13_x86_64 \
+            --implementation cp --abi cp312 --only-binary=:all: \
+            torch==2.2.2 torchaudio==2.2.2
           ls /tmp/intel-wheels
           python -c "import pathlib; names=sorted(p.name for p in pathlib.Path('/tmp/intel-wheels').iterdir()); assert any('torch-2.2.2' in n and 'x86_64' in n for n in names), names; assert any('torchaudio-2.2.2' in n and 'x86_64' in n for n in names), names; assert any('faiss_cpu-1.10.0' in n and 'x86_64' in n for n in names), names"
       - run: >
@@ -48,6 +53,37 @@ jobs:
           torch torchaudio onnxruntime
           cryptography imageio-ffmpeg
       - run: PYTHONPATH=. python -m unittest discover -s tests -q
+      - name: OmniVoice import smoke (CPU, no weight download)
+        run: |
+          python3.12 -m venv /tmp/omni-ci
+          /tmp/omni-ci/bin/pip install -q --upgrade pip
+          /tmp/omni-ci/bin/pip install -q -r requirements-omni.txt
+          PYTHONPATH=third_party/omnivoice /tmp/omni-ci/bin/python - <<'PY'
+          from omnivoice.models.omnivoice import OmniVoice, _audio_tokenizer_cls
+          from higgs_audio_v2_tokenizer import HiggsAudioV2TokenizerConfig, HiggsAudioV2TokenizerModel
+          cfg = HiggsAudioV2TokenizerConfig(
+              acoustic_model_config={
+                  "model_type": "dac",
+                  "downsampling_ratios": [8, 5, 4, 2, 3],
+                  "upsampling_ratios": [8, 5, 4, 2, 3],
+                  "encoder_hidden_size": 64,
+                  "decoder_hidden_size": 1024,
+                  "hidden_size": 256,
+              },
+              sample_rate=24000,
+              semantic_sample_rate=16000,
+          )
+          model = HiggsAudioV2TokenizerModel(cfg).eval()
+          import torch
+          wav = torch.zeros(1, 1, 24000)
+          with torch.inference_mode():
+              codes = model.encode(wav)
+              decoded = model.decode(codes.audio_codes)
+          assert codes.audio_codes.shape[-1] > 0
+          assert decoded.audio_values.shape[-1] > 0
+          assert _audio_tokenizer_cls() is HiggsAudioV2TokenizerModel
+          print("omnivoice-smoke-ok", OmniVoice.__name__, tuple(codes.audio_codes.shape))
+          PY
 
   worker:
     runs-on: ubuntu-latest

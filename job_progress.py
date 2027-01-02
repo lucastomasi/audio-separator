@@ -43,6 +43,8 @@ JOB_LABELS = {
     "install": "Completando instalación",
     "batch": "Separando lote",
     "transcribe": "Transcribiendo letra",
+    "omni": "Generando con VoiceStudio",
+    "install_omni": "Instalando VoiceStudio",
 }
 
 

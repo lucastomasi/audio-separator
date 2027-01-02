@@ -45,12 +45,13 @@ _CODE_FILES = frozenset(BUNDLE_PY) | {
     "requirements-macos.txt",
     "requirements-vc.txt",
     "requirements-ace.txt",
+    "requirements-omni.txt",
     "requirements.txt",
     "test.mp3",
     "NOTICE.md",
     "LICENSE",
 }
-_CODE_DIRS = ("pwa/", "scripts/", "third_party/vc/", "third_party/ace/")
+_CODE_DIRS = ("pwa/", "scripts/", "third_party/vc/", "third_party/ace/", "third_party/omnivoice/")
 _PRESERVE_PREFIXES = (
     "mdx_models/",
     "library/",

@@ -2297,11 +2297,109 @@ def test_trained_voice_job(model_path, sample_audio=None, progress=gr.Progress()
     )
 
 
-def save_voicestudio_job(enabled, url, api_key):
-    import voicestudio
+def voicestudio_status_text():
+    try:
+        import voicestudio
 
-    voicestudio.save_settings(enabled=bool(enabled), url=url, api_key=api_key)
-    return voicestudio.status_markdown(), _ok("VoiceStudio guardado en esta Mac.")
+        return voicestudio.status_markdown()
+    except Exception:
+        return "VoiceStudio: no instalado."
+
+
+def lock_omni_install_button():
+    busy = _busy_lock(unlock_omni_install_button, "Instalar motor VoiceStudio")
+    if busy:
+        return busy
+    return (
+        gr.update(interactive=False, value="Instalando VoiceStudio…"),
+        status_update(KIND_RUN, "Instalando VoiceStudio… baja el motor y los pesos, puede tardar."),
+    )
+
+
+def unlock_omni_install_button():
+    return gr.update(interactive=True, value="Instalar motor VoiceStudio")
+
+
+def install_omni_job(progress=gr.Progress()):
+    unlock = unlock_omni_install_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return status_update(KIND_RUN, skipped), gr.update(), gr.update(), unlock
+    from job_progress import finish, wrap_progress
+
+    progress = wrap_progress(progress, "install_omni", "Instalando VoiceStudio")
+    lines = []
+
+    def _log(msg):
+        lines.append(str(msg))
+        try:
+            progress(min(0.95, len(lines) / 20), desc=str(msg)[:80])
+        except Exception:
+            pass
+
+    try:
+        from omnivoice_runner import install_engine
+        import voicestudio
+
+        install_engine(log=_log)
+        note = "VoiceStudio listo. Ya podés clonar y hablar en esta Mac."
+        finish(note, kind="ok")
+        return (
+            _ok(note),
+            "\n".join(lines[-12:] + [note]),
+            voicestudio.status_markdown(),
+            unlock,
+        )
+    except Exception as error:
+        from ui_status import MSG_INSTALL_OMNI
+
+        finish(MSG_INSTALL_OMNI, kind="error")
+        return (
+            _err("install_omni_job", error, MSG_INSTALL_OMNI),
+            "\n".join(lines[-12:]) or MSG_INSTALL_OMNI,
+            voicestudio_status_text(),
+            unlock,
+        )
+
+
+def clone_voicestudio_job(ref_audio, text, instruct, progress=gr.Progress()):
+    import voicestudio
+    from app_env import data_dir
+    from job_progress import finish, wrap_progress
+
+    skipped = guard_heavy_job()
+    if skipped:
+        return None, status_update(KIND_RUN, skipped)
+    ref_audio = _gradio_path(ref_audio)
+    dest = os.path.join(data_dir(), "clone_output", "voicestudio.wav")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    import occupancy
+
+    try:
+        occupancy.clear_cancel()
+        occupancy.acquire(occupancy.HOLD_OMNI)
+    except ValueError as error:
+        return None, _err("clone_voicestudio_job", error, "No se pudo clonar la voz.")
+    progress = wrap_progress(progress, "omni", "Generando con VoiceStudio")
+    try:
+        if ref_audio and os.path.isfile(str(ref_audio)):
+            voicestudio.clone(text, ref_audio, dest, language="es")
+        elif str(instruct or "").strip():
+            voicestudio.design(text, dest, instruct=instruct, language="es")
+        else:
+            voicestudio.speak(text, dest, language="es")
+        note = "VoiceStudio generó el audio en esta Mac."
+        finish(note, kind="ok")
+        return dest, _ok(note)
+    except Exception as error:
+        finish("No se pudo clonar la voz.", kind="error")
+        return None, _err("clone_voicestudio_job", error, "No se pudo clonar la voz.")
+    finally:
+        occupancy.release(occupancy.HOLD_OMNI)
+
+
+def speak_voicestudio_job(text, instruct, progress=gr.Progress()):
+    return clone_voicestudio_job(None, text, instruct, progress=progress)
 
 
 def probe_voicestudio_job():
@@ -2310,11 +2408,11 @@ def probe_voicestudio_job():
     try:
         payload = voicestudio.health()
     except Exception as error:
-        return _err("probe_voicestudio_job", error, "VoiceStudio no respondió.")
+        return _err("probe_voicestudio_job", error, "VoiceStudio no está listo.")
     detail = ""
     if isinstance(payload, dict):
-        detail = str(payload.get("status") or payload.get("ok") or "ok")
-    return _ok(f"VoiceStudio respondió ({detail}). Solo uso personal.")
+        detail = str(payload.get("engine") or payload.get("status") or payload.get("ok") or "ok")
+    return _ok(f"VoiceStudio listo ({detail}). Solo uso personal.")
 
 
 def save_autograpp_job(api_key):

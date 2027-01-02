@@ -87,7 +87,7 @@ mkdir -p "$APPDIR/pwa" "$APPDIR/mdx_models" "$APPDIR/scripts"
 cp -f "$ROOT"/pwa/* "$APPDIR/pwa/"
 cp -f "$ROOT/mdx_models/data.json" "$APPDIR/mdx_models/data.json"
 cp -f "$ROOT/convert_rvc.sh" "$APPDIR/convert_rvc.sh"
-cp -f "$ROOT/requirements-macos.txt" "$ROOT/requirements-vc.txt" "$ROOT/requirements-ace.txt" "$APPDIR/"
+cp -f "$ROOT/requirements-macos.txt" "$ROOT/requirements-vc.txt" "$ROOT/requirements-ace.txt" "$ROOT/requirements-omni.txt" "$APPDIR/"
 chmod +x "$APPDIR/convert_rvc.sh"
 if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
   git -C "$ROOT" rev-parse HEAD > "$APPDIR/.installed_commit"
@@ -101,13 +101,16 @@ mkdir -p "$APPDIR/library/models/rvc/hubert_base" \
 : > "$APPDIR/library/models/rvc/hubert_base/.gitkeep"
 printf '%s\n' '{"items": []}' > "$APPDIR/library/library.json"
 cp -f "$ROOT/scripts/ensure_vc_venv.sh" "$ROOT/scripts/bootstrap_macos.sh" \
-  "$ROOT/scripts/macos_launcher.sh" "$ROOT/scripts/ensure_ace_venv.sh" "$APPDIR/scripts/"
+  "$ROOT/scripts/macos_launcher.sh" "$ROOT/scripts/ensure_ace_venv.sh" \
+  "$ROOT/scripts/ensure_omni_venv.sh" "$APPDIR/scripts/"
 chmod +x "$APPDIR/scripts/"*.sh
-mkdir -p "$APPDIR/third_party/vc" "$APPDIR/third_party/ace"
+mkdir -p "$APPDIR/third_party/vc" "$APPDIR/third_party/ace" "$APPDIR/third_party/omnivoice"
 rsync -a --delete --exclude '__pycache__' --exclude '.venv-vc' \
   "$ROOT/third_party/vc/" "$APPDIR/third_party/vc/"
 cp -f "$ROOT/third_party/ace/gen_worker.py" "$ROOT/third_party/ace/fetch_models.py" \
   "$APPDIR/third_party/ace/"
+rsync -a --delete --exclude '__pycache__' \
+  "$ROOT/third_party/omnivoice/" "$APPDIR/third_party/omnivoice/"
 
 echo "==> venv de la UI"
 SRC_SP="$SRC_VENV/lib/python3.12/site-packages"
