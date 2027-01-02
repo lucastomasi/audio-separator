@@ -97,6 +97,22 @@ def ace_checkpoints_dir() -> str:
     return os.path.join(data_dir(), "library", "models", "ace-step")
 
 
+def omni_python() -> str:
+    override = os.environ.get("AUDIO_SEPARATOR_OMNI_PYTHON")
+    if override:
+        return override
+    return os.path.join(home(), ".venv-omni", "bin", "python")
+
+
+def omni_root() -> str:
+    return os.path.join(home(), "third_party", "omnivoice")
+
+
+def omni_models_dir() -> str:
+    """OmniVoice weights. Task path: Application Support/Audio Separator/models/omnivoice."""
+    return os.path.join(data_dir(), "models", "omnivoice")
+
+
 def path_is_writable(path: str) -> bool:
     """True when we can create files in *path* (repo checkout, not /Applications)."""
     if not path:

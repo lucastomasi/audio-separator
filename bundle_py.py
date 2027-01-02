@@ -12,6 +12,7 @@ BUNDLE_PY = (
     "rvc_api.py",
     "vc_runner.py",
     "ace_runner.py",
+    "omnivoice_runner.py",
     "song_jobs.py",
     "voicestudio.py",
     "autograpp.py",

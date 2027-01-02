@@ -20,7 +20,10 @@ marcamos y **no** lo presentamos como habilitado para uso comercial.
 | Piper `es_AR-daniela-high` | Dataset CC BY-SA 4.0, **fine-tune desde Lessac**. Piper lo deja fuera de la lista de uso comercial | **No** | Respaldo **solo uso personal**. Premium usa Chatterbox. |
 | faster-whisper tiny / small / medium | MIT (SYSTRAN). Whisper original: MIT (OpenAI), código y pesos | Sí | small es el predeterminado. |
 | ACE-Step 1.5 | Código MIT. Pesos `ACE-Step/Ace-Step1.5` declaran MIT en la ficha; la ficha dice que la música generada puede usarse comercialmente | Sí, según ficha MIT | El encoder `Qwen3-Embedding-0.6B` es Apache-2.0. Opcional, no va en el DMG. |
-| VoiceStudio / OmniVoice | App AGPL; pesos OmniVoice **CC-BY-NC** | **No** | Opt-in, apagado, **solo uso personal**. |
+| VoiceStudio (app) | **AGPL-3.0-only**. Copyright 2024-present Palash Debnath and VoiceStudio contributors. Código fuente: https://github.com/debpalash/VoiceStudio | **No** para un producto cerrado | El motor local se apoya en ese proyecto. Si se modifica y se ofrece por red, hay que ofrecer el fuente AGPL. |
+| OmniVoice (`omnivoice/`, Han Zhu) | Código **Apache-2.0** (upstream k2-fsa/OmniVoice). VoiceStudio no lo relicencia. | Sí, Apache-2.0 + crédito | Vendorizado en `third_party/omnivoice/` con parches mínimos para torch 2.2. |
+| Pesos `k2-fsa/OmniVoice` | La ficha del modelo identifica el código como Apache-2.0 y los pesos preentrenados como **CC-BY-NC** (sin versión CC). `audio_tokenizer/LICENSE` trae términos aparte de Boson Higgs Audio 2 y Meta Llama. | **No** | Solo uso personal. No van en el zip enlatado; se bajan con Instalar motor VoiceStudio. |
+| Higgs Audio V2 tokenizer | Apache-2.0 (Boson AI / Hugging Face). El LICENSE del tokenizer en el repo de pesos puede sumar términos Boson / Llama. | Según esos términos | Código vendorizado desde transformers 5.3 y adaptado a 4.57. |
 | yt-dlp | Unlicense | Sí | YouTube es Premium y opcional. |
 | ffmpeg / ffprobe (imageio-ffmpeg o copia en el `.app`) | GPL/LGPL según el build | Invocado como proceso aparte | No enlazamos ffmpeg. Conservá los avisos si redistribuís el binario. |
 | Fuentes | Sistema: SF Pro / Helvetica Neue / ui-monospace | Sí (fuentes del SO) | No empaquetamos webfonts de terceros. |
@@ -28,5 +31,6 @@ marcamos y **no** lo presentamos como habilitado para uso comercial.
 | Autograpp | Servicio opt-in; solo huella SHA-256 | Sí, opt-in | El audio no se sube. |
 
 Internet se usa para cobrar Premium, renovar la clave, y para bajar modelos la primera vez.
-Si no hay red, lo que ya está en disco sigue andando. Completar instalación es el único
-lugar que baja pesos UVR/RVC faltantes.
+Si no hay red, lo que ya está en disco sigue andando. Completar instalación baja pesos
+UVR/RVC faltantes. Instalar generador e Instalar motor VoiceStudio bajan ACE-Step y
+OmniVoice; después esos motores corren sin internet.

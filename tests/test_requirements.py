@@ -55,6 +55,15 @@ class MacosRequirementsTests(unittest.TestCase):
         self.assertIn("gradio==6.20.0", pins)
         self.assertIn("yt-dlp==2026.12.12", pins)
 
+    def test_omni_venv_keeps_intel_torch(self):
+        pins = _pins(ROOT / "requirements-omni.txt")
+        self.assertIn("torch==2.2.2", pins)
+        self.assertIn("torchaudio==2.2.2", pins)
+        self.assertIn("transformers==4.57.6", pins)
+        text = (ROOT / "requirements-omni.txt").read_text(encoding="utf-8")
+        self.assertIn("2.2.2", text)
+        self.assertIn("Intel Mac", text)
+
     def test_comments_document_the_conflicts(self):
         text = (ROOT / "requirements-macos.txt").read_text(encoding="utf-8")
         self.assertIn("huggingface-hub>=1.2", text)

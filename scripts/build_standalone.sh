@@ -161,6 +161,14 @@ chmod +x "$APPDIR/scripts/ensure_ace_venv.sh"
 mkdir -p "$APPDIR/third_party/ace"
 cp -f "$ROOT/third_party/ace/gen_worker.py" "$ROOT/third_party/ace/fetch_models.py" \
   "$APPDIR/third_party/ace/"
+# VoiceStudio / OmniVoice: installer + vendored engine. Venv and weights come
+# later with "Instalar motor VoiceStudio".
+cp -f "$ROOT/scripts/ensure_omni_venv.sh" "$APPDIR/scripts/ensure_omni_venv.sh"
+cp -f "$ROOT/requirements-omni.txt" "$APPDIR/requirements-omni.txt"
+chmod +x "$APPDIR/scripts/ensure_omni_venv.sh"
+mkdir -p "$APPDIR/third_party/omnivoice"
+rsync -a --delete --exclude '__pycache__' \
+  "$ROOT/third_party/omnivoice/" "$APPDIR/third_party/omnivoice/"
 
 echo "==> Sync site-packages from working project .venv (avoid resolver fights)"
 if [[ ! -x "$VENV/bin/python" ]]; then

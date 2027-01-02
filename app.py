@@ -118,8 +118,12 @@ from app_jobs import (
     refresh_license_job,
     dismiss_welcome_job,
     refresh_license_chrome,
-    save_voicestudio_job,
     probe_voicestudio_job,
+    install_omni_job,
+    lock_omni_install_button,
+    clone_voicestudio_job,
+    speak_voicestudio_job,
+    voicestudio_status_text,
     save_autograpp_job,
     autograpp_file_job,
     autograpp_lyrics_job,
@@ -959,6 +963,7 @@ def get_gui():
                             lyric_mode = gr.Radio(
                                 choices=[
                                     "Clonar desde referencia (zero-shot)",
+                                    "VoiceStudio (OmniVoice)",
                                     "Voz RVC de biblioteca",
                                 ],
                                 value="Clonar desde referencia (zero-shot)",
@@ -1465,6 +1470,32 @@ def get_gui():
                                         lines=3,
                                         max_lines=6,
                                     )
+                                    gr.Markdown(
+                                        "Motor VoiceStudio",
+                                        elem_classes=["panel-title"],
+                                    )
+                                    omni_install_status = gr.Markdown(
+                                        "",
+                                        elem_classes=["hint"],
+                                    )
+                                    gr.Markdown(
+                                        "Una vez, con internet: motor OmniVoice y sus pesos "
+                                        "(unos 2–3 GB). Después Clonar voz y Cambiar letra "
+                                        "con VoiceStudio funcionan sin internet. Solo uso personal.",
+                                        elem_classes=["hint"],
+                                    )
+                                    with gr.Row(elem_classes=["action-row"]):
+                                        omni_install_btn = gr.Button(
+                                            "Instalar motor VoiceStudio",
+                                            variant="secondary",
+                                            elem_id="omni-install-btn",
+                                        )
+                                    omni_install_log = gr.Textbox(
+                                        label="Registro de VoiceStudio",
+                                        interactive=False,
+                                        lines=3,
+                                        max_lines=6,
+                                    )
                     with gr.Tab("VoiceStudio"):
                         with gr.Group(elem_classes=["step"]):
                             gr.Markdown("VoiceStudio", elem_classes=["panel-title"])
@@ -1473,34 +1504,44 @@ def get_gui():
                                 elem_id="voicestudio-status",
                             )
                             gr.Markdown(
-                                "Opcional, **solo uso personal**. OmniVoice en español "
-                                "no es comercial. Apagado por defecto. Los motores locales "
-                                "siguen siendo el predeterminado. La URL cambia seguido; "
-                                "la clave se guarda en esta Mac y no se muestra.",
+                                "Motor local OmniVoice, **solo uso personal** (pesos CC-BY-NC). "
+                                "La primera vez pulsá Instalar motor VoiceStudio en "
+                                "Ajustes → Instalación. Después clona y habla sin internet.",
                                 elem_classes=["hint"],
                             )
-                            voicestudio_enabled = gr.Checkbox(
-                                False,
-                                label="Usar VoiceStudio cuando esté configurado",
+                            voicestudio_ref = gr.Audio(
+                                label="Audio de referencia para clonar",
+                                type="filepath",
+                                sources=["upload"],
+                                buttons=[],
                             )
-                            voicestudio_url = gr.Textbox(
-                                label="URL del servidor",
-                                placeholder="https://…",
-                                lines=1,
+                            voicestudio_text = gr.Textbox(
+                                label="Texto a decir o cantar",
+                                lines=3,
+                                placeholder="Escribí lo que tiene que decir la voz clonada.",
                             )
-                            voicestudio_key = gr.Textbox(
-                                label="Clave API",
-                                placeholder="Bearer …",
-                                type="password",
+                            voicestudio_instruct = gr.Textbox(
+                                label="Diseño de voz (opcional, sin referencia)",
                                 lines=1,
+                                placeholder="female, low pitch",
+                            )
+                            voicestudio_audio = gr.Audio(
+                                label="Resultado",
+                                type="filepath",
+                                buttons=[],
                             )
                             with gr.Row(elem_classes=["action-row"]):
-                                voicestudio_save_btn = gr.Button(
-                                    "Guardar VoiceStudio",
+                                voicestudio_clone_btn = gr.Button(
+                                    "Clonar voz",
+                                    variant="primary",
+                                    elem_id="voicestudio-clone-btn",
+                                )
+                                voicestudio_speak_btn = gr.Button(
+                                    "Hablar",
                                     variant="secondary",
                                 )
                                 voicestudio_probe_btn = gr.Button(
-                                    "Probar conexión",
+                                    "Probar motor",
                                     variant="secondary",
                                 )
                     with gr.Tab("Autograpp"):
@@ -1750,10 +1791,29 @@ def get_gui():
             show_progress="full",
             concurrency_limit=1,
         )
-        voicestudio_save_btn.click(
-            save_voicestudio_job,
-            inputs=[voicestudio_enabled, voicestudio_url, voicestudio_key],
-            outputs=[voicestudio_status, status],
+        omni_install_lock = omni_install_btn.click(
+            lock_omni_install_button,
+            outputs=[omni_install_btn, status],
+        )
+        omni_install_lock.then(
+            install_omni_job,
+            outputs=[status, omni_install_log, omni_install_status, omni_install_btn],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        voicestudio_clone_btn.click(
+            clone_voicestudio_job,
+            inputs=[voicestudio_ref, voicestudio_text, voicestudio_instruct],
+            outputs=[voicestudio_audio, status],
+            show_progress="full",
+            concurrency_limit=1,
+        )
+        voicestudio_speak_btn.click(
+            speak_voicestudio_job,
+            inputs=[voicestudio_text, voicestudio_instruct],
+            outputs=[voicestudio_audio, status],
+            show_progress="full",
+            concurrency_limit=1,
         )
         voicestudio_probe_btn.click(
             probe_voicestudio_job,
@@ -2141,16 +2201,12 @@ def get_gui():
         def _voicestudio_boot():
             import voicestudio
 
-            data = voicestudio.load_settings()
-            return (
-                voicestudio.status_markdown(),
-                bool(data.get("enabled")),
-                data.get("url") or "",
-            )
+            text = voicestudio.status_markdown()
+            return text, text
 
         app.load(
             _voicestudio_boot,
-            outputs=[voicestudio_status, voicestudio_enabled, voicestudio_url],
+            outputs=[voicestudio_status, omni_install_status],
         )
         chords_lock = chords_btn.click(
             lock_chords_button,

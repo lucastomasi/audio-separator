@@ -112,7 +112,7 @@ Cerrar la ventana no corta un train ya largado. No relances el mismo nombre si s
 
 **Ajustes → Acerca de:** versión, estado de licencia y créditos de los modelos.
 
-**Ajustes → VoiceStudio:** motor remoto opcional, apagado por defecto, **solo uso personal** (OmniVoice no es comercial). URL y clave se guardan en esta Mac.
+**Ajustes → VoiceStudio:** motor local OmniVoice (el de VoiceStudio), **solo uso personal** (pesos CC-BY-NC). Primera vez: Ajustes → Instalación → Instalar motor VoiceStudio. Después clona una voz desde un audio de referencia, habla o diseña una voz, y aparece como modo en Cambiar letra. Corre en esta Mac, sin servidor remoto.
 
 **Ajustes → Autograpp:** clave opt-in. **Registrar autoría en Autograpp** hashea el archivo o la letra en esta Mac y abre el enlace para firmar. El audio no se sube.
 
