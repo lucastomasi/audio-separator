@@ -2392,12 +2392,17 @@ def repair_train_deps_job():
     try:
         result = repair()
     except Exception as error:
-        return _err("repair_train_deps_job", error, "No pude reparar los módulos."), gr.update(
-            visible=True
+        return (
+            _err("repair_train_deps_job", error, "No pude reparar los módulos."),
+            gr.update(visible=True),
+            "No pude reparar los módulos.",
         )
     kind = KIND_OK if result.get("ok") else KIND_ERROR
-    return status_update(kind, result.get("message") or ""), gr.update(
-        visible=not bool(result.get("ok"))
+    message = result.get("message") or ""
+    return (
+        status_update(kind, message),
+        gr.update(visible=not bool(result.get("ok"))),
+        message,
     )
 
 
@@ -2407,12 +2412,10 @@ def boot_train_deps_job():
     try:
         report = check_report()
     except Exception:
-        return gr.update(), gr.update(visible=False)
+        return gr.update(visible=False), ""
     if report.get("ok"):
-        return gr.update(), gr.update(visible=False)
-    return status_update(KIND_ERROR, report.get("message") or ""), gr.update(
-        visible=True, value="Reparar"
-    )
+        return gr.update(visible=False), ""
+    return gr.update(visible=True, value="Reparar"), report.get("message") or ""
 
 
 def apply_train_preset_job(preset):

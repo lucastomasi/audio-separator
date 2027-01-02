@@ -111,3 +111,18 @@ class BundleCopyTests(unittest.TestCase):
 
         self.assertIn("rvc_deps.py", BUNDLE_PY)
         self.assertTrue((ROOT / "rvc_deps.py").is_file())
+
+    def test_boot_check_does_not_overwrite_job_status(self):
+        import app_jobs
+
+        with mock.patch(
+            "rvc_deps.check_report",
+            return_value={
+                "ok": False,
+                "message": "Faltan módulos para Entrenar o Convertir: noisereduce. Pulsá Reparar para instalarlos en esta Mac.",
+            },
+        ):
+            repair_btn, banner = app_jobs.boot_train_deps_job()
+        self.assertTrue(repair_btn.get("visible"))
+        self.assertIn("Reparar", banner)
+        self.assertIn("Faltan módulos", banner)

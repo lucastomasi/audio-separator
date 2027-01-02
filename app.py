@@ -1305,6 +1305,11 @@ def get_gui():
                                 visible=False,
                                 elem_id="repair-btn",
                             )
+                            deps_banner = gr.Markdown(
+                                "",
+                                elem_id="deps-banner",
+                                elem_classes=["hint"],
+                            )
                             train_report = gr.Markdown(
                                 "Subí audios para ver minutos útiles.",
                                 elem_classes=["hint"],
@@ -2164,11 +2169,11 @@ def get_gui():
         )
         repair_btn.click(
             repair_train_deps_job,
-            outputs=[status, repair_btn],
+            outputs=[status, repair_btn, deps_banner],
         )
         install_repair_btn.click(
             repair_train_deps_job,
-            outputs=[status, repair_btn],
+            outputs=[status, repair_btn, deps_banner],
         )
         train_test_btn.click(
             test_trained_voice_job,
@@ -2288,7 +2293,7 @@ def get_gui():
         )
         app.load(
             boot_train_deps_job,
-            outputs=[status, repair_btn],
+            outputs=[repair_btn, deps_banner],
         )
         chords_lock = chords_btn.click(
             lock_chords_button,
