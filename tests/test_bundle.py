@@ -121,6 +121,7 @@ class FullZipIsCannedTests(unittest.TestCase):
         rvc = can / "rvc"
         (rvc / "hubert_base").mkdir(parents=True)
         (rvc / "rmvpe.pt").symlink_to(real)
+        (rvc / "fcpe.pt").write_bytes(b"fcpe-bytes")
         (rvc / "f0G40k.pth").write_bytes(b"g40")
         (rvc / "f0D40k.pth").write_bytes(b"d40")
         (rvc / "hubert_base" / "model.safetensors").write_bytes(b"sft")

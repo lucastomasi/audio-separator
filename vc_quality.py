@@ -68,7 +68,7 @@ def match_loudness(converted, reference) -> np.ndarray:
     if ref_rms <= 1e-6 or out_rms <= 1e-6:
         return out
     gain = ref_rms / out_rms
-    gain = max(0.25, min(4.0, gain))
+    gain = max(0.0625, min(16.0, gain))
     return (out * gain).astype(np.float32)
 
 

@@ -162,8 +162,14 @@ class FCPE:
         self.device = device
         self.sample_rate = sample_rate
         self.hop_size = hop_size
+        env_fcpe = os.environ.get("AUDIO_SEPARATOR_FCPE")
+        model_path = (
+            env_fcpe
+            if env_fcpe and os.path.isfile(env_fcpe)
+            else os.path.join("rvc", "models", "predictors", "fcpe.pt")
+        )
         self.model = spawn_infer_model_from_pt(
-            os.path.join("rvc", "models", "predictors", "fcpe.pt"),
+            model_path,
             self.device,
             bundled_model=True,
         )

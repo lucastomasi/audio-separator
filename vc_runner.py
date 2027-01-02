@@ -132,14 +132,17 @@ def stop_vc_worker() -> None:
 def _support_env(env: dict) -> dict:
     """Point the worker at data_dir HuBERT / RMVPE without writing the .app."""
     try:
-        from rvc_engine import local_hubert_path, local_rmvpe_path
+        from rvc_engine import local_fcpe_path, local_hubert_path, local_rmvpe_path
 
         hubert = local_hubert_path()
         rmvpe = local_rmvpe_path()
+        fcpe = local_fcpe_path()
         if hubert:
             env["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
         if rmvpe:
             env["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+        if fcpe:
+            env["AUDIO_SEPARATOR_FCPE"] = fcpe
     except Exception:
         pass
     try:

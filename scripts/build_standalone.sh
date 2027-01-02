@@ -90,7 +90,7 @@ do
     exit 1
   fi
 done
-for f in rmvpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
+for f in rmvpe.pt fcpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
   if [[ ! -s "$ROOT/library/models/rvc/$f" ]]; then
     echo "ERROR: falta library/models/rvc/$f — el zip full es un enlatado, no baja RVC en el Mac de destino." >&2
     exit 1
@@ -227,6 +227,7 @@ PRED="$APPDIR/third_party/vc/rvc/models/predictors"
 EMB="$APPDIR/third_party/vc/rvc/models/embedders/contentvec"
 mkdir -p "$PRED" "$EMB"
 ln -sfn ../../../../../library/models/rvc/rmvpe.pt "$PRED/rmvpe.pt"
+ln -sfn ../../../../../library/models/rvc/fcpe.pt "$PRED/fcpe.pt"
 ln -sfn ../../../../../../library/models/rvc/hubert_base/config.json "$EMB/config.json"
 ln -sfn ../../../../../../library/models/rvc/hubert_base/model.safetensors "$EMB/model.safetensors"
 if [[ -f "$APPDIR/library/models/rvc/hubert_base/preprocessor_config.json" ]]; then

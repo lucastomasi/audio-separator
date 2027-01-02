@@ -399,7 +399,7 @@ def match_phrase(converted, original, sr: int) -> np.ndarray:
     gain = np.ones(out.size, dtype=np.float32)
     for i in range(min(env_out.size, env_ref.size)):
         g = env_ref[i] / max(env_out[i], 1e-4)
-        g = float(np.clip(g, 0.25, 4.0))
+        g = float(np.clip(g, 0.125, 16.0))
         a = i * hop
         b = min(out.size, a + hop)
         gain[a:b] = g

@@ -20,7 +20,7 @@ if [ -d "$CAN/mdx_models" ]; then
 fi
 
 need_rvc=0
-for f in rmvpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
+for f in rmvpe.pt fcpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
   if [ ! -s "library/models/rvc/$f" ]; then
     need_rvc=1
   fi
@@ -37,6 +37,7 @@ for f in \
   mdx_models/Reverb_HQ_By_FoxJoy.onnx \
   mdx_models/UVR-MDX-NET-Inst_HQ_4.onnx \
   library/models/rvc/rmvpe.pt \
+  library/models/rvc/fcpe.pt \
   library/models/rvc/f0G40k.pth \
   library/models/rvc/f0D40k.pth \
   library/models/rvc/hubert_base/model.safetensors \

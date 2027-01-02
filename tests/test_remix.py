@@ -32,7 +32,7 @@ class RemixTests(unittest.TestCase):
         inst = np.ones((2, 6), dtype=np.float32)
         mixed = mix_tracks(voice, inst, voice_db=0, instrumental_db=0)
         self.assertEqual(mixed.shape, (2, 6))
-        self.assertLessEqual(mixed.max(), 1.0)
+        self.assertLessEqual(float(np.max(np.abs(mixed))), 10 ** (-1.0 / 20.0) + 1e-4)
 
     def test_stretch_shortens(self):
         wave = np.random.randn(2, 4000).astype(np.float32) * 0.1

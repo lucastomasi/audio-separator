@@ -17,6 +17,7 @@ class InstallRvcAssetsTests(unittest.TestCase):
             missing = install_rvc_assets.missing_rvc_assets()
             self.assertFalse(any("hubert_base.pt" in m for m in missing))
             self.assertTrue(any("rmvpe.pt" in m for m in missing))
+            self.assertTrue(any("fcpe.pt" in m for m in missing))
             self.assertFalse(install_rvc_assets.rvc_assets_ready())
 
     def test_link_or_copy_reuses_file(self):
@@ -52,6 +53,7 @@ class InstallRvcAssetsTests(unittest.TestCase):
         hubert = root / "hubert_base"
         hubert.mkdir()
         (root / "rmvpe.pt").write_bytes(b"x" * 10)
+        (root / "fcpe.pt").write_bytes(b"x" * 10)
         (root / "f0G40k.pth").write_bytes(b"x" * 10)
         (root / "f0D40k.pth").write_bytes(b"x" * 10)
         (hubert / "config.json").write_text("{}")
@@ -201,6 +203,32 @@ class InstallRvcAssetsTests(unittest.TestCase):
         for name in install_rvc_assets.UVR_MODELS[1:]:
             self.assertTrue((dest / name).is_file())
             self.assertGreater((dest / name).stat().st_size, 0)
+
+    def test_install_fetches_fcpe_from_applio_url(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "hubert_base").mkdir()
+        seen = []
+
+        def fake_http(url, dest, log=None):
+            seen.append(url)
+            Path(dest).write_bytes(b"fcpe-weight")
+
+        def fake_hub(repo_file, dest, cache_dir):
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(b"hub-weight")
+
+        with mock.patch.object(install_rvc_assets, "_root", return_value=root):
+            with mock.patch.object(install_rvc_assets, "_http_download", side_effect=fake_http):
+                with mock.patch.object(install_rvc_assets, "_download", side_effect=fake_hub):
+                    with mock.patch.object(install_rvc_assets, "_ensure_safetensors"):
+                        with mock.patch.object(install_rvc_assets, "ensure_rvc_webui", return_value=None):
+                            install_rvc_assets.install_rvc_assets()
+        self.assertTrue((root / "fcpe.pt").is_file())
+        self.assertTrue(
+            any("IAHispano/Applio" in url and url.endswith("fcpe.pt") for url in seen)
+        )
 
     def test_first_install_only_fills_gaps(self):
         logs = []

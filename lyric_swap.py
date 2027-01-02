@@ -18,6 +18,10 @@ ATEMPO_MIN = 0.75
 ATEMPO_MAX = 1.35
 NO_LYRICS = "Escribí la letra nueva, una frase por línea."
 NO_SONG = "Falta la canción o el instrumental."
+SILENCE_RMS = 0.008
+NEAR_SILENT_FRAC = 0.75
+LINE_GAIN_MIN = 1.0 / 32.0
+LINE_GAIN_MAX = 32.0
 
 
 def work_dir() -> str:
@@ -103,17 +107,154 @@ def _atempo_filter(ratio: float) -> str:
     return ",".join(parts)
 
 
-def fit_duration(src: str, dest: str, target_sec: float) -> str:
+def _mono(wave) -> np.ndarray:
+    audio = np.asarray(wave, dtype=np.float32)
+    if audio.ndim > 1:
+        audio = np.mean(audio, axis=0 if audio.shape[0] <= 8 else 1)
+    return np.ascontiguousarray(audio.reshape(-1), dtype=np.float32)
+
+
+def _load_mono(path: str) -> np.ndarray:
+    wave, _ = audio_io.load(path, mono=True, sr=SR)
+    return _mono(wave)
+
+
+def _rms(wave) -> float:
+    audio = _mono(wave)
+    if audio.size == 0:
+        return 0.0
+    return float(np.sqrt(np.mean(np.square(audio)) + 1e-12))
+
+
+def silent_fraction(wave, hop_ms: float = 10.0, thresh: float = 0.01) -> float:
+    audio = _mono(wave)
+    hop = max(1, int(SR * float(hop_ms) / 1000.0))
+    n = max(1, audio.size // hop)
+    quiet = 0
+    for index in range(n):
+        frame = audio[index * hop : (index + 1) * hop]
+        if _rms(frame) < thresh:
+            quiet += 1
+    return quiet / float(n)
+
+
+def clip_is_near_silent(path: str, original_path: str | None = None) -> bool:
+    if not path or not os.path.isfile(str(path)):
+        return True
+    wave = _load_mono(path)
+    if wave.size == 0 or _rms(wave) < SILENCE_RMS:
+        return True
+    frac = silent_fraction(wave)
+    if original_path and os.path.isfile(str(original_path)):
+        orig = _load_mono(original_path)
+        orig_frac = silent_fraction(orig) if orig.size else 1.0
+        if orig_frac < 0.50 and frac >= NEAR_SILENT_FRAC:
+            return True
+        if _rms(orig) >= 0.02 and _rms(wave) < 0.25 * _rms(orig) and frac >= 0.60:
+            return True
+    elif frac >= NEAR_SILENT_FRAC:
+        return True
+    return False
+
+
+def trim_silence(wave, thresh: float = SILENCE_RMS, pad_sec: float = 0.04) -> np.ndarray:
+    audio = _mono(wave)
+    if audio.size == 0:
+        return audio
+    hop = max(1, int(0.01 * SR))
+    first = None
+    last = None
+    for offset in range(0, audio.size, hop):
+        if _rms(audio[offset : offset + hop]) >= thresh:
+            if first is None:
+                first = offset
+            last = offset + hop
+    if first is None:
+        return audio
+    pad = int(pad_sec * SR)
+    start = max(0, first - pad)
+    end = min(audio.size, (last or audio.size) + pad)
+    return audio[start:end]
+
+
+def fit_wave_to_samples(wave, need: int) -> np.ndarray:
+    audio = _mono(wave)
+    need = max(1, int(need))
+    if audio.size == 0:
+        return np.zeros(need, dtype=np.float32)
+    if audio.size == need:
+        return audio
+    try:
+        from singing_align import stretch_wave
+
+        return stretch_wave(audio, SR, need)
+    except Exception:
+        if audio.size < need:
+            return np.pad(audio, (0, need - audio.size)).astype(np.float32)
+        idx = np.linspace(0, audio.size - 1, need)
+        return np.interp(idx, np.arange(audio.size), audio).astype(np.float32)
+
+
+def match_line_to_original(clip_wave, original_wave) -> np.ndarray:
+    out = _mono(clip_wave).copy()
+    ref = _mono(original_wave)
+    n = min(out.size, ref.size) if ref.size else out.size
+    if n <= 0:
+        return out
+    out = out[:n]
+    ref = ref[:n] if ref.size else ref
+    orig_rms = _rms(ref) if ref.size else 0.0
+    out_rms = _rms(out)
+    if orig_rms <= 1e-6 or out_rms <= 1e-6:
+        return out.astype(np.float32)
+    gain = float(np.clip(orig_rms / out_rms, LINE_GAIN_MIN, LINE_GAIN_MAX))
+    out = out * gain
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if peak > 0.99:
+        out = out * (0.99 / peak)
+    return out.astype(np.float32)
+
+
+def conform_clip_to_slot(
+    clip_path: str,
+    original_path: str,
+    start: float,
+    end: float,
+    dest: str,
+    *,
+    trim: bool = False,
+) -> str:
+    clip = _load_mono(clip_path)
+    if trim:
+        trimmed = trim_silence(clip)
+        if _rms(trimmed) >= SILENCE_RMS:
+            clip = trimmed
+    need = max(1, int(round(max(0.05, float(end) - float(start)) * SR)))
+    fitted = fit_wave_to_samples(clip, need)
+    if original_path and os.path.isfile(str(original_path)):
+        orig = _load_mono(original_path)
+        if orig.size != need:
+            orig = fit_wave_to_samples(orig, need)
+        fitted = match_line_to_original(fitted, orig)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    sf.write(dest, fitted, SR)
+    return dest
+
+
+def fit_duration(src: str, dest: str, target_sec: float, *, trim: bool = False) -> str:
     current = float(audio_io.get_duration(filename=src) or 0.0)
     target_sec = max(0.05, float(target_sec))
     if current <= 0:
         raise ValueError("La síntesis no produjo audio.")
     wave, _ = audio_io.load(src, mono=True, sr=SR)
+    wave = _mono(wave)
+    if trim:
+        trimmed = trim_silence(wave)
+        if _rms(trimmed) >= SILENCE_RMS:
+            wave = trimmed
     need = int(round(target_sec * SR))
     try:
-        from singing_align import stretch_wave
-
-        wave = stretch_wave(wave, SR, need)
+        wave = fit_wave_to_samples(wave, need)
     except Exception:
         ffmpeg = ffmpeg_binary()
         if not ffmpeg:
@@ -127,10 +268,7 @@ def fit_duration(src: str, dest: str, target_sec: float) -> str:
         if proc.returncode != 0 or not os.path.isfile(dest):
             raise ValueError("No pude ajustar la duración de la voz nueva.")
         wave, _ = audio_io.load(dest, mono=True, sr=SR)
-        if wave.shape[0] < need:
-            wave = np.pad(wave, (0, need - wave.shape[0]))
-        else:
-            wave = wave[:need]
+        wave = fit_wave_to_samples(wave, need)
     sf.write(dest, wave, SR)
     return dest
 
@@ -142,21 +280,25 @@ def assemble_vocal(
     canvas = np.zeros(total, dtype=np.float32)
     for path, start, end in clips:
         wave, _ = audio_io.load(path, mono=True, sr=SR)
-        a = max(0, int(round(start * SR)))
-        b = min(total, a + wave.shape[0])
-        if b > a:
-            piece = wave[: b - a]
-            fade = min(int(0.04 * SR), piece.shape[0] // 4, max(0, b - a))
-            if fade > 1:
-                ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
-                existing = canvas[a : a + fade]
-                if float(np.max(np.abs(existing))) > 1e-5:
-                    piece = piece.copy()
-                    piece[:fade] = existing * (1.0 - ramp) + piece[:fade] * ramp
-                    canvas[a : a + fade] = 0
-            canvas[a:b] += piece
+        wave = _mono(wave)
+        a = max(0, int(round(float(start) * SR)))
+        slot_end = int(round(float(end) * SR)) if end is not None else a + wave.shape[0]
+        b = min(total, max(a, slot_end))
+        need = b - a
+        if need <= 0:
+            continue
+        piece = fit_wave_to_samples(wave, need)
+        fade = min(int(0.04 * SR), piece.shape[0] // 4, need)
+        if fade > 1:
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            existing = canvas[a : a + fade]
+            if float(np.max(np.abs(existing))) > 1e-5:
+                piece = piece.copy()
+                piece[:fade] = existing * (1.0 - ramp) + piece[:fade] * ramp
+                canvas[a : a + fade] = 0
+        canvas[a:b] += piece
     peak = float(np.max(np.abs(canvas))) if canvas.size else 0.0
-    if peak > 1:
+    if peak > 0.99:
         canvas = canvas / peak * 0.99
     sf.write(dest, canvas, SR)
     return dest
@@ -243,6 +385,115 @@ def _copy_vocal_slice(vocal_path: str, start: float, end: float, dest: str) -> s
     return dest
 
 
+def _write_mono(path: str, wave) -> str:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    sf.write(path, _mono(wave), SR)
+    return path
+
+
+def _trim_tts_file(path: str) -> str:
+    wave = _load_mono(path)
+    trimmed = trim_silence(wave)
+    if trimmed.size and _rms(trimmed) >= SILENCE_RMS:
+        _write_mono(path, trimmed)
+    return path
+
+
+def _fallback_original_line(
+    vocal_path: str, start: float, end: float, dest: str, index: int, warnings: list[str]
+) -> str:
+    _copy_vocal_slice(vocal_path, start, end, dest)
+    warnings.append(
+        f"La frase {index + 1} salió muda o falló; dejé la voz original y conviene regenerarla."
+    )
+    return dest
+
+
+def render_changed_line(
+    *,
+    index: int,
+    line: str,
+    start: float,
+    end: float,
+    work: str,
+    vocal_path: str,
+    original_text: str | None,
+    synthesize,
+    model: str | None,
+    pitch: int = 0,
+    melody_strength: float = 0.92,
+    warnings: list[str] | None = None,
+    prefix: str = "line",
+) -> str:
+    """TTS → sing → fit → optional RVC → slot fill + loudness match.
+
+    Retries once when TTS/sing/RVC produce near-silence. Falls back to the
+    original phrase and records a warning if the line still fails.
+    """
+    warnings = warnings if warnings is not None else []
+    slot = max(0.08, float(end) - float(start))
+    orig_slice = os.path.join(work, f"{prefix}_{index:03d}_orig.wav")
+    _copy_vocal_slice(vocal_path, start, end, orig_slice)
+    fitted = os.path.join(work, f"{prefix}_{index:03d}.wav")
+
+    def _attempt(tag: str) -> str | None:
+        raw = os.path.join(work, f"{prefix}_{index:03d}_{tag}_raw.wav")
+        synthesize(line, raw)
+        if clip_is_near_silent(raw, orig_slice):
+            return None
+        _trim_tts_file(raw)
+        sung = os.path.join(work, f"{prefix}_{index:03d}_{tag}_sung.wav")
+        try:
+            from singing_align import sing_line
+
+            sing_line(
+                raw,
+                orig_slice,
+                sung,
+                new_text=line,
+                original_text=original_text,
+            )
+            source = sung
+        except Exception:
+            source = raw
+        staged = os.path.join(work, f"{prefix}_{index:03d}_{tag}_fit.wav")
+        fit_duration(source, staged, slot, trim=source == raw)
+        if clip_is_near_silent(staged, orig_slice):
+            fit_duration(raw, staged, slot, trim=True)
+        voiced = staged
+        if model and os.path.isfile(str(model)):
+            from rvc_engine import convert_voice
+
+            strength = float(melody_strength or 0.0)
+            if strength <= 0:
+                strength = 0.92
+            try:
+                voiced = convert_voice(
+                    staged,
+                    model,
+                    pitch=int(pitch or 0),
+                    copy_downloads=False,
+                    guide_f0_audio=orig_slice if strength > 0 else None,
+                    melody_strength=strength,
+                )
+            except Exception:
+                voiced = staged
+        conformed = os.path.join(work, f"{prefix}_{index:03d}_{tag}_ok.wav")
+        conform_clip_to_slot(voiced, orig_slice, start, end, conformed, trim=False)
+        if clip_is_near_silent(conformed, orig_slice):
+            return None
+        return conformed
+
+    rendered = _attempt("a")
+    if rendered is None:
+        rendered = _attempt("b")
+    if rendered is None:
+        return _fallback_original_line(vocal_path, start, end, fitted, index, warnings)
+    wave = _load_mono(rendered)
+    _write_mono(fitted, wave)
+    return fitted
+
+
 def align_edited_lines(
     new_lines: list[str],
     original_lines: list[str] | None,
@@ -306,6 +557,7 @@ def swap_lyrics(
     if not ref:
         ref = _ref_clip(vocal, os.path.join(work, "ref.wav"))
     clips = []
+    warnings: list[str] = []
     mode_key = (mode or "zero-shot").lower()
     use_rvc = "rvc" in mode_key or "biblioteca" in mode_key
     use_studio = "voicestudio" in mode_key or "omnivoice" in mode_key
@@ -345,96 +597,74 @@ def swap_lyrics(
             _copy_vocal_slice(vocal, start, end, fitted)
             clips.append((fitted, start, end, True))
             continue
-        raw = os.path.join(work, f"line_{index:03d}_raw.wav")
         try:
             from occupancy import raise_if_cancelled
 
             raise_if_cancelled()
         except ImportError:
             pass
-        used_remote = False
-        if use_studio or remote:
-            try:
-                import voicestudio
 
-                if use_rvc:
-                    voicestudio.speak(line, raw, language=language or "es")
-                elif ref:
-                    ref_text = None
-                    if original_lines and index < len(original_lines):
-                        ref_text = original_lines[index]
-                    voicestudio.clone(
-                        line, ref, raw, language=language or "es", ref_text=ref_text
-                    )
-                else:
-                    voicestudio.speak(line, raw, language=language or "es")
-                used_remote = True
-            except Exception:
-                if use_studio:
-                    raise
-                used_remote = False
-        if not used_remote:
-            tts_clone.synthesize_line(
-                line,
-                mode="chatterbox" if tts_clone.chatterbox_ready() else (
-                    "piper" if use_rvc else "chatterbox"
-                ),
-                ref_audio_path=ref,
-                language=language or "es",
-                out_path=raw,
-            )
-        orig_slice = os.path.join(work, f"line_{index:03d}_orig.wav")
-        _copy_vocal_slice(vocal, start, end, orig_slice)
-        sung = os.path.join(work, f"line_{index:03d}_sung.wav")
-        try:
-            from singing_align import sing_line
+        def _synthesize(text, dest, _index=index):
+            used_remote = False
+            if use_studio or remote:
+                try:
+                    import voicestudio
 
-            old_text = original_lines[index] if index < len(original_lines) else None
-            sing_line(
-                raw,
-                orig_slice,
-                sung,
-                new_text=line,
-                original_text=old_text,
-            )
-            fit_duration(sung, fitted, max(0.08, end - start))
-        except Exception:
-            fit_duration(raw, fitted, max(0.08, end - start))
+                    if use_rvc:
+                        voicestudio.speak(text, dest, language=language or "es")
+                    elif ref:
+                        ref_text = None
+                        if original_lines and _index < len(original_lines):
+                            ref_text = original_lines[_index]
+                        voicestudio.clone(
+                            text, ref, dest, language=language or "es", ref_text=ref_text
+                        )
+                    else:
+                        voicestudio.speak(text, dest, language=language or "es")
+                    used_remote = True
+                except Exception:
+                    if use_studio:
+                        raise
+                    used_remote = False
+            if not used_remote:
+                tts_clone.synthesize_line(
+                    text,
+                    mode="chatterbox" if tts_clone.chatterbox_ready() else (
+                        "piper" if use_rvc else "chatterbox"
+                    ),
+                    ref_audio_path=ref,
+                    language=language or "es",
+                    out_path=dest,
+                )
+
+        old_text = original_lines[index] if index < len(original_lines) else None
+        line_model = None
+        keep_original_phrases = bool(original_lines and phrase_timings)
+        if (
+            rvc_model
+            and os.path.isfile(str(rvc_model))
+            and keep_original_phrases
+        ):
+            line_model = rvc_model
+        fitted = render_changed_line(
+            index=index,
+            line=line,
+            start=start,
+            end=end,
+            work=work,
+            vocal_path=vocal,
+            original_text=old_text,
+            synthesize=_synthesize,
+            model=line_model,
+            pitch=int(pitch or 0),
+            melody_strength=float(melody_strength or 0.0),
+            warnings=warnings,
+        )
         clips.append((fitted, start, end, False))
     inst_dur = float(audio_io.get_duration(filename=inst))
     model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else None
     keep_original_phrases = bool(original_lines and phrase_timings)
-    if model and keep_original_phrases:
-        from rvc_engine import convert_voice
-
-        converted_clips = []
-        for index, (path, start, end, unchanged) in enumerate(clips):
-            if unchanged:
-                converted_clips.append((path, start, end))
-                continue
-            if progress:
-                try:
-                    progress(0.72, desc="Pasando la voz clonada…")
-                except Exception:
-                    pass
-            phrase_guide = os.path.join(work, f"line_{index:03d}_orig.wav")
-            if not os.path.isfile(phrase_guide):
-                phrase_guide = vocal
-            strength = float(melody_strength or 0.0)
-            if strength <= 0:
-                strength = 0.92
-            converted = convert_voice(
-                path,
-                model,
-                pitch=int(pitch or 0),
-                copy_downloads=False,
-                guide_f0_audio=phrase_guide if strength > 0 else None,
-                melody_strength=strength,
-            )
-            converted_clips.append((converted, start, end))
-        clips_for_mix = converted_clips
-    else:
-        clips_for_mix = [(path, start, end) for path, start, end, _unchanged in clips]
+    clips_for_mix = [(path, start, end) for path, start, end, _unchanged in clips]
     raw_vocal = os.path.join(work, "new_vocal_raw.wav")
     assemble_vocal(clips_for_mix, inst_dur, raw_vocal)
     voiced = raw_vocal
@@ -457,6 +687,9 @@ def swap_lyrics(
             guide_f0_audio=vocal if strength > 0 else None,
             melody_strength=strength,
         )
+        matched = os.path.join(work, "new_vocal_matched.wav")
+        conform_clip_to_slot(voiced, vocal, 0.0, inst_dur, matched, trim=False)
+        voiced = matched
     elif int(pitch or 0) != 0:
         voiced = raw_vocal
     voice_out = os.path.join(work_dir(), "letra-voz.wav")
@@ -495,6 +728,7 @@ def swap_lyrics(
         "language": language or "es",
         "melody_strength": float(melody_strength or 0.0),
         "pitch": int(pitch or 0),
+        "warnings": list(warnings),
     }
     _save_session(session)
     if progress:
@@ -509,6 +743,7 @@ def swap_lyrics(
         "vocal_orig": vocal,
         "inst_orig": inst,
         "session": session,
+        "warnings": list(warnings),
     }
 
 
@@ -567,10 +802,21 @@ def remix_session(session: dict | None = None, voice_db: float = 0.0, instrument
     if not session:
         raise ValueError("No hay una sesión de Cambiar letra.")
     clips = []
-    for item in session.get("lines") or []:
+    work = session.get("work") or work_dir()
+    vocal_orig = session.get("vocal_orig")
+    for index, item in enumerate(session.get("lines") or []):
         clip = item.get("clip")
         if clip and os.path.isfile(str(clip)):
-            clips.append((clip, float(item["start"]), float(item["end"])))
+            start = float(item["start"])
+            end = float(item["end"])
+            dest = os.path.join(work, f"line_{index:03d}_remix.wav")
+            orig_slice = os.path.join(work, f"line_{index:03d}_orig.wav")
+            if vocal_orig and os.path.isfile(str(vocal_orig)):
+                _copy_vocal_slice(vocal_orig, start, end, orig_slice)
+                conform_clip_to_slot(clip, orig_slice, start, end, dest, trim=False)
+                clips.append((dest, start, end))
+            else:
+                clips.append((clip, start, end))
     inst = session["inst_orig"]
     inst_dur = float(audio_io.get_duration(filename=inst))
     raw_vocal = os.path.join(session.get("work") or work_dir(), "new_vocal_raw.wav")
@@ -601,7 +847,15 @@ def replace_line_clip(index: int, clip_path: str, unchanged: bool = False) -> di
     idx = int(index)
     if idx < 0 or idx >= len(lines):
         raise ValueError("Elegí una frase de la lista.")
-    lines[idx]["clip"] = clip_path
+    item = lines[idx]
+    start = float(item["start"])
+    end = float(item["end"])
+    work = session.get("work") or work_dir()
+    orig_slice = os.path.join(work, f"line_{idx:03d}_orig.wav")
+    _copy_vocal_slice(session["vocal_orig"], start, end, orig_slice)
+    dest = os.path.join(work, f"line_{idx:03d}_replaced.wav")
+    conform_clip_to_slot(clip_path, orig_slice, start, end, dest, trim=False)
+    lines[idx]["clip"] = dest
     lines[idx]["unchanged"] = bool(unchanged)
     session["lines"] = lines
     _save_session(session)
@@ -650,59 +904,61 @@ def regenerate_line(
     work = session.get("work") or work_dir()
     start = float(item["start"])
     end = float(item["end"])
-    orig_slice = os.path.join(work, f"line_{idx:03d}_orig.wav")
-    _copy_vocal_slice(session["vocal_orig"], start, end, orig_slice)
-    raw = os.path.join(work, f"line_{idx:03d}_regen_raw.wav")
     use_rvc = "rvc" in (mode or "").lower() or "biblioteca" in (mode or "").lower()
     use_studio = "voicestudio" in (mode or "").lower() or "omnivoice" in (mode or "").lower()
     ref = ref_audio_path if ref_audio_path and os.path.isfile(str(ref_audio_path)) else None
     if not ref:
         ref = _ref_clip(session["vocal_orig"], os.path.join(work, "ref.wav"))
-    if use_studio:
-        import voicestudio
 
-        if ref:
-            voicestudio.clone(text, ref, raw, language=language or "es")
-        else:
-            voicestudio.speak(text, raw, language=language or "es")
-    else:
+    def _synthesize(line_text, dest):
+        if use_studio:
+            import voicestudio
+
+            if ref:
+                voicestudio.clone(line_text, ref, dest, language=language or "es")
+            else:
+                voicestudio.speak(line_text, dest, language=language or "es")
+            return
         tts_clone.synthesize_line(
-            text,
+            line_text,
             mode="piper" if use_rvc else "chatterbox",
             ref_audio_path=ref,
             language=language or "es",
-            out_path=raw,
+            out_path=dest,
         )
-    sung = os.path.join(work, f"line_{idx:03d}_regen_sung.wav")
-    fitted = os.path.join(work, f"line_{idx:03d}_regen.wav")
-    try:
-        from singing_align import sing_line
 
-        original_lines = split_lyric_lines(session.get("original_lyrics") or "")
-        old_text = original_lines[idx] if idx < len(original_lines) else None
-        sing_line(raw, orig_slice, sung, new_text=text, original_text=old_text)
-        fit_duration(sung, fitted, max(0.08, end - start))
-    except Exception:
-        fit_duration(raw, fitted, max(0.08, end - start))
+    original_lines = split_lyric_lines(session.get("original_lyrics") or "")
+    old_text = original_lines[idx] if idx < len(original_lines) else None
     model = rvc_model if rvc_model and os.path.isfile(str(rvc_model)) else session.get("rvc_model")
-    if model and os.path.isfile(str(model)):
-        from rvc_engine import convert_voice
-
-        fitted = convert_voice(
-            fitted,
-            model,
-            pitch=int(pitch or 0),
-            copy_downloads=False,
-            guide_f0_audio=orig_slice,
-            melody_strength=float(melody_strength or 0.92),
-        )
+    warnings: list[str] = []
+    fitted = render_changed_line(
+        index=idx,
+        line=text,
+        start=start,
+        end=end,
+        work=work,
+        vocal_path=session["vocal_orig"],
+        original_text=old_text,
+        synthesize=_synthesize,
+        model=model if model and os.path.isfile(str(model)) else None,
+        pitch=int(pitch or 0),
+        melody_strength=float(melody_strength or 0.92),
+        warnings=warnings,
+        prefix="regen",
+    )
+    dest = os.path.join(work, f"line_{idx:03d}_regen.wav")
+    _write_mono(dest, _load_mono(fitted))
     item["previous_clip"] = item.get("clip")
     item["text"] = text
-    item["clip"] = fitted
+    item["clip"] = dest
     item["unchanged"] = False
     session["lines"] = lines
+    if warnings:
+        session["warnings"] = list(session.get("warnings") or []) + warnings
     _save_session(session)
-    return remix_session(session)
+    result = remix_session(session)
+    result["warnings"] = warnings
+    return result
 
 
 def undo_line(index: int) -> dict:

@@ -43,9 +43,18 @@ def local_rmvpe_path():
     return None
 
 
+def local_fcpe_path():
+    for root in _support_roots():
+        path = os.path.join(root, "fcpe.pt")
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def require_support_models():
     hubert = local_hubert_path()
     rmvpe = local_rmvpe_path()
+    fcpe = local_fcpe_path()
     missing = []
     if not hubert:
         missing.append(
@@ -53,6 +62,8 @@ def require_support_models():
         )
     if not rmvpe:
         missing.append("library/models/rvc/rmvpe.pt")
+    if not fcpe:
+        missing.append("library/models/rvc/fcpe.pt")
     if missing:
         raise ValueError(
             "Faltan los modelos locales de RVC. Pulsá Completar instalación: "
@@ -86,12 +97,14 @@ def _package_writable(path):
     return path_is_writable(path)
 
 
-def apply_support_env(hubert=None, rmvpe=None):
-    """Publish HuBERT / RMVPE locations for the isolated worker."""
+def apply_support_env(hubert=None, rmvpe=None, fcpe=None):
+    """Publish HuBERT / RMVPE / FCPE locations for the isolated worker."""
     if hubert:
         os.environ["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
     if rmvpe:
         os.environ["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+    if fcpe:
+        os.environ["AUDIO_SEPARATOR_FCPE"] = fcpe
     return hubert, rmvpe
 
 
@@ -102,7 +115,8 @@ def sync_support_into_applio():
     third_party/vc. The worker reads AUDIO_SEPARATOR_HUBERT_DIR / RMVPE.
     """
     hubert, rmvpe = require_support_models()
-    apply_support_env(hubert, rmvpe)
+    fcpe = local_fcpe_path()
+    apply_support_env(hubert, rmvpe, fcpe)
     root = vc_root()
     if not _package_writable(root):
         return hubert, rmvpe
@@ -137,6 +151,11 @@ def sync_support_into_applio():
         _replace_with_link(rmvpe, os.path.join(pred, "rmvpe.pt"))
     except OSError:
         pass
+    if fcpe:
+        try:
+            _replace_with_link(fcpe, os.path.join(pred, "fcpe.pt"))
+        except OSError:
+            pass
     return hubert, rmvpe
 
 

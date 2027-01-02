@@ -12,7 +12,7 @@ APPDIR="$APP/Contents/Resources/app"
 RVC="$APPDIR/library/models/rvc"
 
 echo "==> Lite: strip RVC support weights from bundle"
-rm -f "$RVC"/hubert_base.pt "$RVC"/rmvpe.pt "$RVC"/f0G40k.pth "$RVC"/f0D40k.pth
+rm -f "$RVC"/hubert_base.pt "$RVC"/rmvpe.pt "$RVC"/fcpe.pt "$RVC"/f0G40k.pth "$RVC"/f0D40k.pth
 rm -rf "$RVC/hubert_base"
 mkdir -p "$RVC/hubert_base"
 # Keep .gitkeep markers only
@@ -22,7 +22,7 @@ mkdir -p "$RVC/hubert_base"
 # Strip Applio weight links; Completar instalación recreates them.
 PRED="$APPDIR/third_party/vc/rvc/models/predictors"
 EMB="$APPDIR/third_party/vc/rvc/models/embedders/contentvec"
-rm -f "$PRED/rmvpe.pt" "$EMB/config.json" "$EMB/model.safetensors" \
+rm -f "$PRED/rmvpe.pt" "$PRED/fcpe.pt" "$EMB/config.json" "$EMB/model.safetensors" \
       "$EMB/pytorch_model.bin" "$EMB/preprocessor_config.json"
 mkdir -p "$PRED" "$EMB"
 
