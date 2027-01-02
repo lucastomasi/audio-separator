@@ -74,7 +74,22 @@ def vc_python() -> str:
     override = os.environ.get("AUDIO_SEPARATOR_VC_PYTHON")
     if override:
         return override
-    return os.path.join(home(), ".venv-vc", "bin", "python")
+    candidates = [
+        os.path.join(home(), ".venv-vc", "bin", "python"),
+        # Standalone .app: Resources/app is home, venv-vc lives in Resources/.
+        os.path.join(os.path.dirname(home()), "venv-vc", "bin", "python"),
+        os.path.join(os.path.dirname(sys_prefix()), "venv-vc", "bin", "python"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return os.path.abspath(path)
+    return candidates[0]
+
+
+def sys_prefix() -> str:
+    import sys
+
+    return sys.prefix
 
 
 def vc_root() -> str:

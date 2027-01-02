@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +29,7 @@ jobs:
           python -m pip install --dry-run -r requirements-macos.txt
           python -m pip install --dry-run -r requirements-vc.txt
           python -m pip install --dry-run -r requirements-omni.txt
+          python -m pip install --dry-run -r requirements-linux.txt
       - name: Intel x86_64 wheels exist for pinned binaries
         run: |
           python -m pip download -d /tmp/intel-wheels --no-deps \
@@ -56,6 +57,16 @@ jobs:
       - name: Chromium for Playwright UI flow checks
         run: python -m playwright install chromium
       - run: PYTHONPATH=. python -m unittest discover -s tests -q
+      - name: RVC train/convert imports in the trainer venv
+        run: |
+          python3.12 -m venv /tmp/rvc-ci
+          /tmp/rvc-ci/bin/pip install -q --upgrade pip
+          /tmp/rvc-ci/bin/pip install -q "setuptools==80.10.2"
+          /tmp/rvc-ci/bin/pip install -q -r requirements-vc.txt
+          /tmp/rvc-ci/bin/pip install -q "setuptools==80.10.2"
+          AUDIO_SEPARATOR_RVC_IMPORT_CHECK=1 \
+          AUDIO_SEPARATOR_RVC_IMPORT_PYTHON=/tmp/rvc-ci/bin/python \
+          PYTHONPATH=. /tmp/rvc-ci/bin/python -m unittest tests.test_rvc_imports -q
       - name: OmniVoice import smoke (CPU, no weight download)
         run: |
           python3.12 -m venv /tmp/omni-ci

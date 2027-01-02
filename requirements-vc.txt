@@ -7,6 +7,8 @@ torch==2.2.2
 torchvision==0.17.2
 torchaudio==2.2.2
 numpy>=1.26,<2
+# librosa imports pkg_resources; setuptools 81+ dropped it.
+setuptools==80.10.2
 # 1.10.0 ships macosx_10_14 x86_64 cp312 wheels (macOS 13). Newer faiss
 # wheels are macosx_14+/15+ and would not install on Ventura.
 faiss-cpu==1.10.0
@@ -22,10 +24,13 @@ einops
 huggingface-hub==0.36.2
 transformers==4.53.3
 torchcrepe==0.0.24
-torchfcpe
+torchfcpe==0.0.4
 local-attention==1.10.0
 pedalboard
-noisereduce
+noisereduce==3.0.3
+stftpitchshift==2.0
+beautifulsoup4==4.15.0
+resampy==0.4.3
 wget
 tqdm
 av>=15.1.0,<16

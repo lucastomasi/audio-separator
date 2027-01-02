@@ -1,0 +1,25 @@
+# Linux CPU stack for the app venv (cloud / CI). Mirrors the Mac app venv
+# extras that Entrenar/Convertir need when the train subprocess falls back
+# to the main interpreter.
+numpy<2
+soundfile
+scipy
+scikit-learn
+librosa>=0.10,<0.11
+setuptools==80.10.2
+noisereduce==3.0.3
+torchfcpe==0.0.4
+stftpitchshift==2.0
+beautifulsoup4==4.15.0
+picklescan
+yt-dlp==2026.12.12
+onnxruntime
+pedalboard
+tqdm
+gradio==6.20.0
+ffmpeg-python
+requests
+urllib3
+pywebview
+safetensors
+cryptography

@@ -22,7 +22,8 @@ fi
 if [ ! -x .venv/bin/python ]; then
   python3 -m venv .venv
 fi
-.venv/bin/python -m pip install --upgrade pip wheel setuptools
+.venv/bin/python -m pip install --upgrade pip wheel
+.venv/bin/python -m pip install "setuptools==80.10.2"
 
 # Torch from the CPU index to avoid multi-GB CUDA wheels.
 .venv/bin/python -m pip install \
@@ -31,6 +32,7 @@ fi
 
 # Remaining coherent dependency set.
 .venv/bin/python -m pip install -r .cursor/requirements-cloud.txt
+.venv/bin/python -m pip install "setuptools==80.10.2"
 
 # Enlatado: si el snapshot ya trae pesos, enlazalos. No bajes nada.
 # Si el checkout ya los tiene (Mac de build), no toques.

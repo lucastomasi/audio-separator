@@ -67,10 +67,10 @@ probe() {
 }
 
 need_bootstrap=0
-if ! probe "$VENV/bin/python" "import gradio, torch, webview"; then
+if ! probe "$VENV/bin/python" "import gradio, torch, webview, pkg_resources, noisereduce, torchfcpe, stftpitchshift, bs4"; then
   need_bootstrap=1
 fi
-if ! probe "$VENV_VC/bin/python" "import torch, transformers, librosa"; then
+if ! probe "$VENV_VC/bin/python" "import torch, transformers, librosa, pkg_resources, noisereduce, torchfcpe, stftpitchshift, bs4"; then
   need_bootstrap=1
 fi
 

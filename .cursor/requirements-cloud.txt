@@ -8,6 +8,12 @@ numpy<2
 # actually uses, plus the torch base and the Gradio web framework the app UI is
 # built on. torch/torchaudio are installed from the CPU index in install.sh.
 numpy<2
+setuptools==80.10.2
+noisereduce==3.0.3
+torchfcpe==0.0.4
+stftpitchshift==2.0
+beautifulsoup4==4.15.0
+librosa>=0.10,<0.11
 soundfile
 scipy
 scikit-learn

@@ -50,18 +50,19 @@ class ErrorPreserveTests(unittest.TestCase):
         ):
             with mock.patch("rvc_engine.ensure_vc_engine"):
                 with mock.patch("rvc_engine.sync_support_into_applio"):
-                    with mock.patch(
-                        "install_rvc_assets.missing_first_install_assets",
-                        return_value=[],
-                    ):
+                    with mock.patch("rvc_deps.ensure_for_install"):
                         with mock.patch(
-                            "app_jobs.load_demo_bundle",
-                            side_effect=AssertionError("no pisa"),
+                            "install_rvc_assets.missing_first_install_assets",
+                            return_value=[],
                         ):
                             with mock.patch(
-                                "app_jobs.refresh_library_ui", return_value="rvc"
+                                "app_jobs.load_demo_bundle",
+                                side_effect=AssertionError("no pisa"),
                             ):
-                                out = app_jobs.install_rvc_job(song)
+                                with mock.patch(
+                                    "app_jobs.refresh_library_ui", return_value="rvc"
+                                ):
+                                    out = app_jobs.install_rvc_job(song)
         self.assertEqual(out[2], song)
 
     def test_install_incomplete_does_not_clear_audio(self):
@@ -70,11 +71,12 @@ class ErrorPreserveTests(unittest.TestCase):
         ):
             with mock.patch("rvc_engine.ensure_vc_engine"):
                 with mock.patch("rvc_engine.sync_support_into_applio"):
-                    with mock.patch(
-                        "install_rvc_assets.missing_first_install_assets",
-                        return_value=["rmvpe.pt"],
-                    ):
-                        out = app_jobs.install_rvc_job("/tmp/mia.wav")
+                    with mock.patch("rvc_deps.ensure_for_install"):
+                        with mock.patch(
+                            "install_rvc_assets.missing_first_install_assets",
+                            return_value=["rmvpe.pt"],
+                        ):
+                            out = app_jobs.install_rvc_job("/tmp/mia.wav")
         self.assertIsNotNone(out[2])
         self.assertNotEqual(out[2], None)
 

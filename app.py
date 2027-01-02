@@ -108,6 +108,8 @@ from app_jobs import (
     check_updates_job,
     lock_apply_update_button,
     apply_update_job,
+    repair_train_deps_job,
+    boot_train_deps_job,
     batch_separate_job,
     license_status_markdown,
     license_badge_markdown,
@@ -254,7 +256,7 @@ def _continue_last():
     )
 
 
-def _on_train(name, dataset, epochs, preset=None, progress=gr.Progress()):
+def _on_train(name, dataset, epochs, preset=None, already_vocal=False, progress=gr.Progress()):
     name_s = (name or "").strip()
     if isinstance(dataset, (list, tuple)):
         files = [item for item in dataset if item]
@@ -281,7 +283,14 @@ def _on_train(name, dataset, epochs, preset=None, progress=gr.Progress()):
             unlock,
         )
     rvc_upd, bar, train_btn = train_rvc_job(
-        name_s, files, epochs, False, None, progress, preset=preset
+        name_s,
+        files,
+        epochs,
+        False,
+        None,
+        progress,
+        preset=preset,
+        already_vocal=already_vocal,
     )
     rvc_btn = _convert_interactive()
     return rvc_upd, bar, rvc_btn, train_btn
@@ -1232,7 +1241,9 @@ def get_gui():
                         elem_classes=["upsell-card"],
                     )
                     gr.Markdown(
-                        "El entrenamiento es en este Mac. Calidad usa 30 epochs.",
+                        "El entrenamiento es en este Mac. Calidad usa 30 epochs. "
+                        "En una CPU Intel cada epoch puede tardar unos 30 minutos "
+                        "con unos 3–4 minutos de voz.",
                         elem_classes=["hint", "panel-subtitle"],
                     )
                     gr.Markdown(
@@ -1282,6 +1293,17 @@ def get_gui():
                                 value=30,
                                 step=1,
                                 label="Epochs (CPU Intel)",
+                            )
+                            train_already_vocal = gr.Checkbox(
+                                label="Ya es voz sola",
+                                value=False,
+                                info="Marcá esto si el archivo ya es una voz aislada. Así no se vuelve a separar.",
+                            )
+                            repair_btn = gr.Button(
+                                "Reparar",
+                                variant="secondary",
+                                visible=False,
+                                elem_id="repair-btn",
                             )
                             train_report = gr.Markdown(
                                 "Subí audios para ver minutos útiles.",
@@ -1406,6 +1428,11 @@ def get_gui():
                                             if _need_install
                                             else "secondary",
                                             elem_id="install-btn",
+                                        )
+                                        install_repair_btn = gr.Button(
+                                            "Reparar",
+                                            variant="secondary",
+                                            elem_id="install-repair-btn",
                                         )
                                     install_log = gr.Textbox(
                                         label="Registro de instalación",
@@ -2114,15 +2141,34 @@ def get_gui():
         )
         train_dataset.change(
             analyze_train_dataset_job,
-            inputs=[train_dataset],
+            inputs=[train_dataset, train_epochs],
+            outputs=[train_report],
+        )
+        train_epochs.change(
+            analyze_train_dataset_job,
+            inputs=[train_dataset, train_epochs],
             outputs=[train_report],
         )
         train_event = train_lock.then(
             _on_train,
-            inputs=[train_name, train_dataset, train_epochs, train_preset],
+            inputs=[
+                train_name,
+                train_dataset,
+                train_epochs,
+                train_preset,
+                train_already_vocal,
+            ],
             outputs=[rvc_pick, status, rvc_btn, train_btn],
             show_progress="full",
             concurrency_limit=1,
+        )
+        repair_btn.click(
+            repair_train_deps_job,
+            outputs=[status, repair_btn],
+        )
+        install_repair_btn.click(
+            repair_train_deps_job,
+            outputs=[status, repair_btn],
         )
         train_test_btn.click(
             test_trained_voice_job,
@@ -2239,6 +2285,10 @@ def get_gui():
         app.load(
             _voicestudio_boot,
             outputs=[voicestudio_status, omni_install_status],
+        )
+        app.load(
+            boot_train_deps_job,
+            outputs=[status, repair_btn],
         )
         chords_lock = chords_btn.click(
             lock_chords_button,

@@ -82,7 +82,14 @@ def published_path(exp_name: str) -> Path:
     return runs_dir(exp_name) / "published.json"
 
 
-def write_job(exp_name: str, files: list, epochs, sample_rate=None, preset=None) -> Path:
+def write_job(
+    exp_name: str,
+    files: list,
+    epochs,
+    sample_rate=None,
+    preset=None,
+    already_vocal=False,
+) -> Path:
     dest = job_path(exp_name)
     payload = {
         "exp": exp_name,
@@ -90,6 +97,7 @@ def write_job(exp_name: str, files: list, epochs, sample_rate=None, preset=None)
         "files": [str(Path(item).resolve()) for item in files if item],
         "sample_rate": sample_rate,
         "preset": preset,
+        "already_vocal": bool(already_vocal),
     }
     dest.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return dest
@@ -224,9 +232,22 @@ def _feed_progress(log: Path, offset: int, progress, total_epochs) -> int:
             match = re.search(
                 r"(?:Training epoch:\s*|epoch=)(\d+)", last
             )
+            pace = re.search(r"([\d.]+)\s*s/it", last)
+            step = re.search(r"(\d+)/(\d+)", last)
             if match:
                 epoch = int(match.group(1))
                 frac = 0.45 + 0.5 * min(epoch / max(int(total_epochs), 1), 1.0)
+            if pace and total_epochs:
+                try:
+                    sec_it = float(pace.group(1))
+                    epoch_now = int(match.group(1)) if match else 1
+                    done, width = (int(step.group(1)), int(step.group(2))) if step else (0, 0)
+                    remain_it = max(0, width - done) if width else 0
+                    remain_epochs = max(0, int(total_epochs) - epoch_now)
+                    remain_s = remain_it * sec_it + remain_epochs * max(width, 1) * sec_it
+                    last = f"{last} · faltan ~{max(1, int(round(remain_s / 60.0)))} min"
+                except (TypeError, ValueError):
+                    pass
         if last:
             try:
                 progress(frac if frac is not None else 0, desc=last[:80])
@@ -349,6 +370,7 @@ def supervise(job_file: str) -> int:
             epochs=job.get("epochs"),
             sample_rate=job.get("sample_rate"),
             preset=job.get("preset"),
+            already_vocal=bool(job.get("already_vocal")),
         )
         write_published(exp, ok=True, pth=pth, index=index)
         return 0

@@ -1,5 +1,11 @@
 soundfile
 librosa
+# librosa imports pkg_resources; setuptools 81+ dropped it.
+setuptools==80.10.2
+noisereduce==3.0.3
+torchfcpe==0.0.4
+stftpitchshift==2.0
+beautifulsoup4==4.15.0
 torch==2.9.1
 torchvision==0.24.1
 torchaudio==2.9.1

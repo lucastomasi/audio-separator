@@ -11,6 +11,13 @@
 #     fought librosa>=0.10; convert uses third_party/vc instead
 # Space/Linux pins stay in requirements.txt.
 numpy>=1.26,<2
+# Entrenar/Convertir: librosa still imports pkg_resources (setuptools<81).
+setuptools==80.10.2
+librosa>=0.10,<0.11
+noisereduce==3.0.3
+torchfcpe==0.0.4
+stftpitchshift==2.0
+beautifulsoup4==4.15.0
 torch==2.2.2
 torchvision==0.17.2
 torchaudio==2.2.2

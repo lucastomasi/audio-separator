@@ -188,12 +188,9 @@ rsync -a --delete \
   --exclude '*.pyc' \
   --exclude 'pip' \
   --exclude 'pip-*' \
-  --exclude 'setuptools' \
-  --exclude 'setuptools-*' \
-  --exclude '_distutils_hack' \
-  --exclude 'pkg_resources' \
-  --exclude 'distutils-precedence.pth' \
   "$SRC_SP/" "$DST_SP/"
+# librosa imports pkg_resources; keep the pinned setuptools in the canned venv.
+"$VENV/bin/python" -m pip install --prefer-binary "setuptools==80.10.2" || true
 # Ensure critical binaries exist in bundle venv
 for bin in python python3 pip yt-dlp; do
   if [[ -e "$SRC_VENV/bin/$bin" && ! -e "$VENV/bin/$bin" ]]; then

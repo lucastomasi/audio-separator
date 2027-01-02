@@ -25,6 +25,104 @@ def eta_hours(duration_sec):
     return seconds / _REF_SECONDS * _REF_HOURS
 
 
+# Intel iMac CPU (owner measurement): ~25 s/it, ~75 it/epoch on 3.4 min of voice.
+CPU_SEC_PER_IT = 25.0
+AUDIO_SEC_PER_IT = (3.4 * 60.0) / 75.0
+
+
+def train_eta_seconds(duration_sec, epochs, sec_per_it=None):
+    """Honest CPU train time from dataset length and epoch count."""
+    duration = max(0.0, float(duration_sec or 0))
+    n_epochs = max(1, int(epochs or 1))
+    pace = float(sec_per_it if sec_per_it is not None else CPU_SEC_PER_IT)
+    iters = max(1.0, duration / max(AUDIO_SEC_PER_IT, 0.1))
+    return n_epochs * iters * max(pace, 0.1)
+
+
+def format_train_eta(duration_sec, epochs, sec_per_it=None):
+    seconds = train_eta_seconds(duration_sec, epochs, sec_per_it=sec_per_it)
+    minutes = seconds / 60.0
+    epoch_min = train_eta_seconds(duration_sec, 1, sec_per_it=sec_per_it) / 60.0
+    if minutes >= 90:
+        total = f"~{minutes / 60.0:.1f} h"
+    else:
+        total = f"~{max(1, int(round(minutes)))} min"
+    return (
+        f"ETA de entrenamiento {total} "
+        f"(~{epoch_min:.0f} min por epoch en esta CPU, {int(epochs or 1)} epochs)."
+    )
+
+
+def file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sep_cache_dir() -> str:
+    from app_env import data_dir
+
+    path = os.path.join(data_dir(), "RVC", "sep-cache")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def cached_vocal_path(src: str, *, dereverb: bool = False) -> str:
+    digest = file_sha256(src)
+    suffix = "dereverb" if dereverb else "voz"
+    return os.path.join(sep_cache_dir(), f"{digest}.{suffix}.wav")
+
+
+def load_cached_vocal(src: str, *, dereverb: bool = False) -> str | None:
+    dest = cached_vocal_path(src, dereverb=dereverb)
+    if os.path.isfile(dest) and os.path.getsize(dest) > 0:
+        return dest
+    return None
+
+
+def store_cached_vocal(src: str, vocal: str, *, dereverb: bool = False) -> str:
+    dest = cached_vocal_path(src, dereverb=dereverb)
+    if os.path.abspath(vocal) != os.path.abspath(dest):
+        shutil.copy2(vocal, dest)
+    return dest
+
+
+def instrumental_energy_ratio(path: str) -> float | None:
+    """Bass-band energy over total. Isolated vocals sit well below a mix."""
+    try:
+        wave, sr = audio_io.load(path, mono=True, sr=16000)
+    except Exception:
+        return None
+    import numpy as np
+
+    audio = np.asarray(wave, dtype=np.float32).reshape(-1)
+    if audio.size < int(sr or 0):
+        return None
+    take = min(audio.size, int(sr) * 20)
+    spec = np.abs(np.fft.rfft(audio[:take]))
+    freqs = np.fft.rfftfreq(take, 1.0 / float(sr))
+    power = spec * spec
+    total = float(np.sum(power) + 1e-12)
+    bass = float(np.sum(power[freqs < 150.0]))
+    return bass / total
+
+
+def looks_like_clean_vocal(path: str) -> bool:
+    name = os.path.basename(path).casefold()
+    tokens = ("voz", "vocal", "vocals", "acapella", "a_cappella")
+    named = any(token in name for token in tokens)
+    ratio = instrumental_energy_ratio(path)
+    if ratio is None:
+        return named
+    if ratio <= 0.10:
+        return True
+    if named and ratio <= 0.18:
+        return True
+    return False
+
+
 def names_match(given, channel):
     def norm(value):
         return "".join(c for c in (value or "").casefold() if c.isalnum())
@@ -337,7 +435,7 @@ def _enhance_vocal(path):
     return dest
 
 
-def prepare_for_train(files, progress=None, dereverb=False):
+def prepare_for_train(files, progress=None, dereverb=False, already_vocal=False):
     paths = _paths(files)
     if not paths:
         raise ValueError("Subí al menos un audio de la voz a entrenar.")
@@ -345,19 +443,30 @@ def prepare_for_train(files, progress=None, dereverb=False):
     for path in paths:
         duration = float(audio_io.get_duration(filename=path))
         work, duration = trim_if_long(path, duration)
-        already = _is_last_vocal(path)
-        _report(progress, eta_hours(duration), already)
-        if already:
+        cached = load_cached_vocal(path, dereverb=dereverb)
+        already = bool(
+            already_vocal
+            or _is_last_vocal(path)
+            or looks_like_clean_vocal(path)
+        )
+        _report(progress, eta_hours(duration), already or bool(cached))
+        if cached:
+            vocal = cached
+        elif already:
             if os.path.abspath(work) != os.path.abspath(path):
                 kept = _keep_one(work)
                 _drop_trim_temp(work)
                 vocal = kept
             else:
                 vocal = work
+            vocal = _maybe_dereverb(vocal, dereverb)
         else:
             vocal = separate_voice_only(work, progress=progress)
-        vocal = _maybe_dereverb(vocal, dereverb)
-        ready.append(_enhance_vocal(vocal))
+            vocal = _maybe_dereverb(vocal, dereverb)
+        enhanced = _enhance_vocal(vocal)
+        if not cached:
+            enhanced = store_cached_vocal(path, enhanced, dereverb=dereverb)
+        ready.append(enhanced)
     try:
         from train_quality import dataset_report, format_report
 
