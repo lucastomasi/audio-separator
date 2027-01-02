@@ -246,6 +246,12 @@ def _ask(proc: subprocess.Popen, payload: dict, timeout: float = 3600) -> dict:
     proc.stdin.flush()
     deadline = time.time() + timeout
     while time.time() < deadline:
+        try:
+            from occupancy import raise_if_cancelled
+
+            raise_if_cancelled()
+        except ImportError:
+            pass
         if proc.poll() is not None:
             raise ValueError("El motor de conversión se cerró.")
         raw = _readline_deadline(proc, deadline)

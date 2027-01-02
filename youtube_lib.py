@@ -217,6 +217,15 @@ def existing_video(video_id, directory=None):
     return found[0]
 
 
+def _cancel_hook(_status):
+    try:
+        from occupancy import raise_if_cancelled
+
+        raise_if_cancelled()
+    except ImportError:
+        return
+
+
 def ydl_audio_options(directory):
     """bestaudio → WAV 48 kHz 24-bit (no MP3 192)."""
     opts = {
@@ -238,6 +247,7 @@ def ydl_audio_options(directory):
         "restrictfilenames": True,
         "remote_components": ["ejs:github"],
         "concurrent_fragment_downloads": 4,
+        "progress_hooks": [_cancel_hook],
     }
     return _ydl_runtime(opts)
 
@@ -260,6 +270,7 @@ def ydl_video_options(directory):
         "restrictfilenames": True,
         "remote_components": ["ejs:github"],
         "concurrent_fragment_downloads": 4,
+        "progress_hooks": [_cancel_hook],
     }
     return _ydl_runtime(opts)
 

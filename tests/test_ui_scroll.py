@@ -139,7 +139,12 @@ def _playwright_or_skip():
 def _launch_browser(playwright, engine):
     launcher = getattr(playwright, engine)
     try:
-        return launcher.launch(headless=True)
+        try:
+            return launcher.launch(headless=True)
+        except Exception:
+            if engine == "chromium":
+                return launcher.launch(headless=True, channel="chrome")
+            raise
     except Exception:
         if engine == "chromium":
             for kwargs in (

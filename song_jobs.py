@@ -39,6 +39,11 @@ def generator_ready() -> bool:
 
 
 def lock_song_button():
+    from app_jobs import _busy_lock
+
+    busy = _busy_lock(unlock_song_button, GEN_LABEL)
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Generando…"),
         status_update(KIND_RUN, RUN_SONG),
@@ -76,6 +81,12 @@ def song_job(
     progress=gr.Progress(),
 ):
     unlock = unlock_song_button()
+    from app_jobs import guard_heavy_job
+    from job_progress import finish, wrap_progress
+
+    skipped = guard_heavy_job()
+    if skipped:
+        return None, None, status_update(KIND_RUN, skipped), unlock
     import licensing
 
     try:
@@ -93,7 +104,9 @@ def song_job(
         import occupancy
         from ace_runner import generate_song
 
+        occupancy.clear_cancel()
         occupancy.acquire(occupancy.HOLD_SONG)
+        progress = wrap_progress(progress, "song", "Generando canción")
         try:
             out = generate_song(
                 caption,
@@ -111,13 +124,16 @@ def song_job(
         label = export_label(song, "cancion")
         export_dir, copied = copy_to_downloads([out], [label], song=song)
         saved = copied[0] if copied else out
+        note = f"Listo. La canción está en {export_dir}."
+        finish(note, kind="ok")
         return (
             saved,
             saved,
-            status_update(KIND_OK, f"Listo. La canción está en {export_dir}."),
+            status_update(KIND_OK, note),
             unlock,
         )
     except Exception as error:
+        finish(MSG_SONG, kind="error")
         return (
             None,
             None,

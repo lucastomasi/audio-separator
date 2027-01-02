@@ -574,6 +574,19 @@ def sound_separate(
             )
             return
         raise
+    from app_jobs import guard_heavy_job
+    from job_progress import finish, wrap_progress
+
+    blocked = guard_heavy_job()
+    if blocked:
+        yield (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            status_update(KIND_RUN, blocked),
+            unlock_run_button(),
+        )
+        return
     yield (
         gr.update(),
         gr.update(),
@@ -581,6 +594,7 @@ def sound_separate(
         status_update(KIND_RUN, RUN_STATUS),
         gr.update(interactive=False, value="Separando…"),
     )
+    progress = wrap_progress(progress, "separate", "Separando voz")
     try:
         import occupancy
 
@@ -625,9 +639,11 @@ def sound_separate(
             licensing.record_separation()
         except Exception:
             pass
+        finish(status, kind="ok")
         yield vocal, background, files, status_update(KIND_OK, status), button
     except Exception as error:
         message = _separate_error_message(error)
+        finish(message, kind="error")
         yield (
             gr.update(),
             gr.update(),

@@ -26,3 +26,11 @@ def apply_thread_env(env: dict | None = None) -> dict:
     if not (target.get("MKL_NUM_THREADS") or "").strip():
         target["MKL_NUM_THREADS"] = threads
     return target
+
+
+def ort_thread_count() -> int:
+    """ONNX Runtime intra-op threads for CPU MDX. Matches cpu_threads."""
+    try:
+        return max(1, int(default_cpu_threads()))
+    except (TypeError, ValueError):
+        return 2
