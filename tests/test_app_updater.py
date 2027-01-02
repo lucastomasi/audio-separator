@@ -578,7 +578,8 @@ class UpdaterJobTests(unittest.TestCase):
             "needs_restart": True,
         }
         with mock.patch("app_updater.apply_update", return_value=fake):
-            status, version, detail, apply_btn = app_jobs.apply_update_job()
+            with mock.patch("rvc_deps.ensure_for_install"):
+                status, version, detail, apply_btn = app_jobs.apply_update_job()
         text = str(status.get("value", status)).lower()
         self.assertIn("cerr", text)
         self.assertIn("abr", text)

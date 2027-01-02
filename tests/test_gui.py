@@ -75,7 +75,7 @@ class GuiWiringTests(unittest.TestCase):
             "_cancel_jobs": (0, 1),
             "_continue_last": (0, 4),
             "lock_train_button": (0, 2),
-            "_on_train": (4, 4),
+            "_on_train": (5, 4),
             "_boot_ui": (0, 14),
             "lock_chords_button": (0, 2),
             "chords_job": (1, 4),

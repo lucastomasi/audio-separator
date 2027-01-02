@@ -176,6 +176,11 @@ def install_rvc_job(current_aud=None, progress=gr.Progress()):
             ensure_vc_engine()
             sync_support_into_applio()
             written.append("motor")
+            from rvc_deps import ensure_for_install
+
+            _log("Revisando módulos de Entrenar/Convertir…")
+            ensure_for_install(log=_log)
+            written.append("modulos")
         except Exception as exc:
             _log("Motor: falló")
             raise
@@ -1017,6 +1022,7 @@ def train_rvc_job(
     runpod_key=None,
     progress=gr.Progress(),
     preset=None,
+    already_vocal=False,
 ):
     unlock = unlock_train_button()
     skipped = guard_heavy_job()
@@ -1051,7 +1057,12 @@ def train_rvc_job(
 
             save_secrets({"RUNPOD_API_KEY": runpod_key})
         pth, index = train_voice(
-            exp_name, files, epochs=epochs, progress=progress, preset=preset
+            exp_name,
+            files,
+            epochs=epochs,
+            progress=progress,
+            preset=preset,
+            already_vocal=already_vocal,
         )
         import library
 
@@ -1967,6 +1978,20 @@ def apply_update_job():
         from app_updater import apply_update
 
         result = apply_update()
+        if result.get("ok") and result.get("needs_restart"):
+            try:
+                from rvc_deps import ensure_for_install
+
+                ensure_for_install()
+            except Exception:
+                detail = _update_detail(result)
+                detail += "\nSi Entrenar falla, pulsá Reparar."
+                return (
+                    status_update(KIND_OK, result.get("message") or MSG_UPDATE),
+                    update_version_text(),
+                    detail,
+                    gr.update(interactive=False, value="Actualizar app"),
+                )
         kind = KIND_OK if result.get("ok") else KIND_ERROR
         apply_on = not bool(result.get("ok"))
         return (
@@ -2335,9 +2360,10 @@ def preview_rvc_job(
     return source_preview, converted, status, unlock
 
 
-def analyze_train_dataset_job(dataset_files):
+def analyze_train_dataset_job(dataset_files, epochs=30):
     from train_quality import dataset_report, format_report
-    from train_prep import _paths
+    from train_prep import _paths, format_train_eta
+    import audio_io
 
     files = dataset_files or []
     if isinstance(files, (str, os.PathLike)):
@@ -2345,7 +2371,51 @@ def analyze_train_dataset_job(dataset_files):
     paths = _paths(files)
     if not paths:
         return _ok("Subí audios para ver minutos útiles.")
-    return _ok(format_report(dataset_report(paths)))
+    report = format_report(dataset_report(paths))
+    duration = 0.0
+    for path in paths:
+        try:
+            duration += float(audio_io.get_duration(filename=path))
+        except Exception:
+            continue
+    try:
+        n_epochs = int(epochs or 30)
+    except (TypeError, ValueError):
+        n_epochs = 30
+    eta = format_train_eta(duration, n_epochs)
+    return _ok(f"{report} {eta}")
+
+
+def repair_train_deps_job():
+    from rvc_deps import repair
+
+    try:
+        result = repair()
+    except Exception as error:
+        return (
+            _err("repair_train_deps_job", error, "No pude reparar los módulos."),
+            gr.update(visible=True),
+            "No pude reparar los módulos.",
+        )
+    kind = KIND_OK if result.get("ok") else KIND_ERROR
+    message = result.get("message") or ""
+    return (
+        status_update(kind, message),
+        gr.update(visible=not bool(result.get("ok"))),
+        message,
+    )
+
+
+def boot_train_deps_job():
+    from rvc_deps import check_report
+
+    try:
+        report = check_report()
+    except Exception:
+        return gr.update(visible=False), ""
+    if report.get("ok"):
+        return gr.update(visible=False), ""
+    return gr.update(visible=True, value="Reparar"), report.get("message") or ""
 
 
 def apply_train_preset_job(preset):

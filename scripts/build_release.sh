@@ -119,8 +119,8 @@ mkdir -p "$DST_SP"
 rsync -a --delete \
   --exclude '__pycache__' --exclude '*.pyc' \
   --exclude 'pip' --exclude 'pip-*' \
-  --exclude 'setuptools' --exclude 'setuptools-*' \
   "$SRC_SP/" "$DST_SP/"
+"$VENV/bin/python" -m pip install --prefer-binary "setuptools==80.10.2" || true
 bash "$ROOT/scripts/relocate_venv.sh" "$VENV"
 
 echo "==> venv de conversión"

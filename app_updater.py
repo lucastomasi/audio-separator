@@ -47,6 +47,7 @@ _CODE_FILES = frozenset(BUNDLE_PY) | {
     "requirements-ace.txt",
     "requirements-omni.txt",
     "requirements.txt",
+    "requirements-linux.txt",
     "test.mp3",
     "NOTICE.md",
     "LICENSE",

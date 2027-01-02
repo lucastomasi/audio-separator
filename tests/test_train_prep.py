@@ -35,13 +35,27 @@ class PrepareTests(unittest.TestCase):
         def progress(frac, desc=None):
             order.append(desc)
 
-        with mock.patch("train_prep.audio_io.get_duration", return_value=30.0):
-            with mock.patch("train_prep._is_last_vocal", return_value=False):
-                with mock.patch("train_prep.separate_voice_only", side_effect=separate):
-                    out = train_prep.prepare_for_train([src], progress=progress)
+        with mock.patch.dict(os.environ, {"AUDIO_SEPARATOR_DATA": os.path.dirname(src)}):
+            with mock.patch("train_prep.audio_io.get_duration", return_value=30.0):
+                with mock.patch("train_prep._is_last_vocal", return_value=False):
+                    with mock.patch(
+                        "train_prep.looks_like_clean_vocal", return_value=False
+                    ):
+                        with mock.patch(
+                            "train_prep.separate_voice_only", side_effect=separate
+                        ):
+                            with mock.patch(
+                                "train_prep._enhance_vocal",
+                                side_effect=lambda path: path,
+                            ):
+                                out = train_prep.prepare_for_train(
+                                    [src], progress=progress
+                                )
+                                cached = train_prep.load_cached_vocal(src)
         self.assertTrue(any(text and text.startswith("ETA estimada") for text in order))
         self.assertLess(order.index(next(t for t in order if t and str(t).startswith("ETA"))), order.index("uvr"))
-        self.assertTrue(out[0].endswith("voz.wav"))
+        self.assertTrue(cached and os.path.isfile(cached))
+        self.assertEqual(out[0], cached)
 
     def test_no_speech_skips_uvr(self):
         src = self._touch("long.wav")
@@ -59,13 +73,110 @@ class PrepareTests(unittest.TestCase):
     def test_already_separated_skips_uvr(self):
         src = self._touch("voz.wav")
         uvr = mock.Mock()
-        with mock.patch("train_prep.audio_io.get_duration", return_value=400.0):
-            with mock.patch("train_prep.trim_if_long", return_value=(src, 20.0)):
-                with mock.patch("train_prep._is_last_vocal", return_value=True):
-                    with mock.patch("train_prep.separate_voice_only", uvr):
-                        out = train_prep.prepare_for_train([src], progress=mock.Mock())
+        with mock.patch.dict(os.environ, {"AUDIO_SEPARATOR_DATA": os.path.dirname(src)}):
+            with mock.patch("train_prep.audio_io.get_duration", return_value=400.0):
+                with mock.patch("train_prep.trim_if_long", return_value=(src, 20.0)):
+                    with mock.patch("train_prep._is_last_vocal", return_value=True):
+                        with mock.patch("train_prep.separate_voice_only", uvr):
+                            with mock.patch(
+                                "train_prep._enhance_vocal", side_effect=lambda path: path
+                            ):
+                                out = train_prep.prepare_for_train(
+                                    [src], progress=mock.Mock()
+                                )
         uvr.assert_not_called()
-        self.assertEqual(out, [os.path.abspath(src)])
+        self.assertTrue(out[0].endswith(".wav"))
+        self.assertTrue(os.path.isfile(out[0]))
+
+    def test_already_vocal_flag_skips_uvr(self):
+        src = self._touch("take.wav")
+        uvr = mock.Mock()
+        with mock.patch.dict(os.environ, {"AUDIO_SEPARATOR_DATA": os.path.dirname(src)}):
+            with mock.patch("train_prep.audio_io.get_duration", return_value=12.0):
+                with mock.patch("train_prep.trim_if_long", return_value=(src, 12.0)):
+                    with mock.patch("train_prep._is_last_vocal", return_value=False):
+                        with mock.patch(
+                            "train_prep.looks_like_clean_vocal", return_value=False
+                        ):
+                            with mock.patch("train_prep.separate_voice_only", uvr):
+                                with mock.patch(
+                                    "train_prep._enhance_vocal",
+                                    side_effect=lambda path: path,
+                                ):
+                                    train_prep.prepare_for_train(
+                                        [src],
+                                        progress=mock.Mock(),
+                                        already_vocal=True,
+                                    )
+        uvr.assert_not_called()
+
+    def test_clean_vocal_detect_skips_uvr(self):
+        src = self._touch("clip.wav")
+        uvr = mock.Mock()
+        with mock.patch.dict(os.environ, {"AUDIO_SEPARATOR_DATA": os.path.dirname(src)}):
+            with mock.patch("train_prep.audio_io.get_duration", return_value=12.0):
+                with mock.patch("train_prep.trim_if_long", return_value=(src, 12.0)):
+                    with mock.patch("train_prep._is_last_vocal", return_value=False):
+                        with mock.patch(
+                            "train_prep.looks_like_clean_vocal", return_value=True
+                        ):
+                            with mock.patch("train_prep.separate_voice_only", uvr):
+                                with mock.patch(
+                                    "train_prep._enhance_vocal",
+                                    side_effect=lambda path: path,
+                                ):
+                                    train_prep.prepare_for_train(
+                                        [src], progress=mock.Mock()
+                                    )
+        uvr.assert_not_called()
+
+    def test_separated_vocal_is_cached_by_hash(self):
+        src = self._touch("mix.wav")
+        vocal = os.path.join(os.path.dirname(src), "sep.wav")
+        with open(vocal, "wb") as handle:
+            handle.write(b"separated-vocal")
+        calls = []
+
+        def separate(path, progress=None):
+            calls.append(path)
+            return vocal
+
+        with mock.patch.dict(os.environ, {"AUDIO_SEPARATOR_DATA": os.path.dirname(src)}):
+            with mock.patch("train_prep.audio_io.get_duration", return_value=12.0):
+                with mock.patch("train_prep.trim_if_long", return_value=(src, 12.0)):
+                    with mock.patch("train_prep._is_last_vocal", return_value=False):
+                        with mock.patch(
+                            "train_prep.looks_like_clean_vocal", return_value=False
+                        ):
+                            with mock.patch(
+                                "train_prep.separate_voice_only", side_effect=separate
+                            ):
+                                with mock.patch(
+                                    "train_prep._enhance_vocal",
+                                    side_effect=lambda path: path,
+                                ):
+                                    first = train_prep.prepare_for_train(
+                                        [src], progress=mock.Mock()
+                                    )
+                                    second = train_prep.prepare_for_train(
+                                        [src], progress=mock.Mock()
+                                    )
+                                    cached = train_prep.load_cached_vocal(src)
+        self.assertEqual(len(calls), 1)
+        self.assertIsNotNone(cached)
+        with open(cached, "rb") as handle:
+            self.assertEqual(handle.read(), b"separated-vocal")
+        self.assertEqual(second[0], cached)
+        self.assertEqual(first[0], cached)
+
+    def test_train_eta_matches_owner_cpu_measurement(self):
+        # 3.4 min, 30 epochs, ~25 s/it, 75 it/epoch → ~15 h, ~30 min/epoch.
+        seconds = train_prep.train_eta_seconds(3.4 * 60.0, 30, sec_per_it=25.0)
+        self.assertAlmostEqual(seconds / 60.0, 937.5, delta=2.0)
+        text = train_prep.format_train_eta(3.4 * 60.0, 30, sec_per_it=25.0)
+        self.assertIn("ETA de entrenamiento", text)
+        self.assertIn("30 epochs", text)
+        self.assertIn("min por epoch", text)
 
     def test_missing_vocal_wav_raises(self):
         src = self._touch("mix.wav")

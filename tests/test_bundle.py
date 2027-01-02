@@ -167,6 +167,7 @@ class BundlePyTests(unittest.TestCase):
             "omnivoice_runner.py",
             "job_progress.py",
             "ui_queue.py",
+            "rvc_deps.py",
         ):
             self.assertIn(name, names)
         self.assertNotIn("eleven_tts.py", names)

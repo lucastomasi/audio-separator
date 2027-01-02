@@ -106,8 +106,10 @@ ensure_venv() {
     mkdir -p "$(dirname "$venv")"
     "$py_boot" -m venv "$venv"
   fi
-  "$venv/bin/python" -m pip install --upgrade pip wheel setuptools
+  "$venv/bin/python" -m pip install --upgrade pip wheel
+  "$venv/bin/python" -m pip install --prefer-binary "setuptools==80.10.2"
   "$venv/bin/python" -m pip install --prefer-binary -r "$req"
+  "$venv/bin/python" -m pip install --prefer-binary "setuptools==80.10.2"
   if ! probe "$venv/bin/python" "$marker"; then
     die "No pude importar $label después de pip install -r $(basename "$req")."
   fi
@@ -148,9 +150,9 @@ PY_BOOT="$(find_python312)" || die "Hace falta Python 3.12 (python.org o Homebre
 log "Python: $PY_BOOT"
 
 ensure_venv "$APP_VENV" "$ROOT/requirements-macos.txt" \
-  "import gradio, torch, webview" "app venv" "$PY_BOOT"
+  "import gradio, torch, webview, pkg_resources, noisereduce, torchfcpe, stftpitchshift, bs4" "app venv" "$PY_BOOT"
 ensure_venv "$VC_VENV" "$ROOT/requirements-vc.txt" \
-  "import torch, transformers, librosa" "venv-vc" "$PY_BOOT"
+  "import torch, transformers, librosa, pkg_resources, noisereduce, torchfcpe, stftpitchshift, bs4" "venv-vc" "$PY_BOOT"
 
 log "bootstrap ok app=$APP_VENV vc=$VC_VENV"
 echo "$APP_VENV"

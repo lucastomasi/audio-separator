@@ -25,6 +25,11 @@ class MacosRequirementsTests(unittest.TestCase):
         self.assertIn("yt-dlp==2026.12.12", pins)
         self.assertIn("scikit-learn", pins)
         self.assertIn("imageio-ffmpeg", pins)
+        self.assertIn("setuptools==80.10.2", pins)
+        self.assertIn("noisereduce==3.0.3", pins)
+        self.assertIn("torchfcpe==0.0.4", pins)
+        self.assertIn("stftpitchshift==2.0", pins)
+        self.assertIn("beautifulsoup4==4.15.0", pins)
         self.assertIn("faster-whisper==1.2.1", pins)
         self.assertIn("ctranslate2==4.6.0", pins)
         self.assertTrue(any(p.startswith("huggingface-hub") for p in pins))
@@ -48,6 +53,11 @@ class MacosRequirementsTests(unittest.TestCase):
         self.assertIn("faiss-cpu==1.10.0", pins)
         self.assertIn("imageio-ffmpeg", pins)
         self.assertTrue(any(p.startswith("librosa") for p in pins))
+        self.assertIn("setuptools==80.10.2", pins)
+        self.assertIn("noisereduce==3.0.3", pins)
+        self.assertIn("torchfcpe==0.0.4", pins)
+        self.assertIn("stftpitchshift==2.0", pins)
+        self.assertIn("beautifulsoup4==4.15.0", pins)
 
     def test_space_pins_untouched(self):
         pins = _pins(ROOT / "requirements.txt")

@@ -9,6 +9,7 @@ BUNDLE_PY = (
     "desktop.py",
     "rvc_engine.py",
     "rvc_train.py",
+    "rvc_deps.py",
     "rvc_api.py",
     "vc_runner.py",
     "ace_runner.py",

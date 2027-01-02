@@ -57,7 +57,11 @@ def require_rvc_webui():
 
 
 def _engine_python() -> str:
-    """Prefer the isolated conversion/train venv (transformers + librosa)."""
+    """Prefer the isolated conversion/train venv (transformers + librosa).
+
+    Bundled apps keep venv-vc next to Resources/venv, not under Resources/app.
+    If that interpreter is missing, fall back to the main app venv.
+    """
     try:
         from vc_runner import vc_python
 
@@ -310,8 +314,11 @@ def _run(
     env["USE_LIBUV"] = "0"
     env["KMP_DUPLICATE_LIB_OK"] = "TRUE"
     apply_thread_env(env)
-    env["OMP_NUM_THREADS"] = env.get("OMP_NUM_THREADS") or "2"
-    env["MKL_NUM_THREADS"] = env.get("MKL_NUM_THREADS") or env["OMP_NUM_THREADS"]
+    from cpu_threads import default_cpu_threads
+
+    threads = default_cpu_threads()
+    env["OMP_NUM_THREADS"] = threads
+    env["MKL_NUM_THREADS"] = threads
     try:
         from rvc_engine import local_hubert_path, local_rmvpe_path
 
@@ -387,9 +394,22 @@ def _tail_train_log(log_path, offset, last, progress, frac, total_epochs, exp_na
             match = re.search(
                 r"(?:Training epoch:\s*|epoch=)(\d+)", last
             )
+            pace = re.search(r"([\d.]+)\s*s/it", last)
+            step = re.search(r"(\d+)/(\d+)", last)
             if match:
                 epoch = int(match.group(1))
                 frac_now = 0.45 + 0.5 * min(epoch / max(int(total_epochs), 1), 1.0)
+            if pace and total_epochs:
+                try:
+                    sec_it = float(pace.group(1))
+                    epoch_now = int(match.group(1)) if match else 1
+                    done, width = (int(step.group(1)), int(step.group(2))) if step else (0, 0)
+                    remain_it = max(0, width - done) if width else 0
+                    remain_epochs = max(0, int(total_epochs) - epoch_now)
+                    remain_s = remain_it * sec_it + remain_epochs * max(width, 1) * sec_it
+                    last = f"{last} · faltan ~{max(1, int(round(remain_s / 60.0)))} min"
+                except (TypeError, ValueError):
+                    pass
         if progress is not None and last:
             try:
                 progress(frac_now if frac_now is not None else 0, desc=last[:80])
@@ -993,10 +1013,22 @@ def _clear_log_scratch(logs: Path) -> None:
                 pass
 
 
-def train_voice(exp_name, dataset_files, epochs=None, progress=None, sample_rate=None, preset=None):
+def train_voice(
+    exp_name,
+    dataset_files,
+    epochs=None,
+    progress=None,
+    sample_rate=None,
+    preset=None,
+    already_vocal=False,
+):
     if os.environ.get("RVC_TRAIN_SUPERVISOR") == "1":
         return execute_train(
-            exp_name, dataset_files, epochs=epochs, progress=progress
+            exp_name,
+            dataset_files,
+            epochs=epochs,
+            progress=progress,
+            already_vocal=already_vocal,
         )
     require_rvc_webui()
     require_train_assets()
@@ -1031,7 +1063,14 @@ def train_voice(exp_name, dataset_files, epochs=None, progress=None, sample_rate
     if not files:
         occupancy.release(occupancy.HOLD_TRAIN)
         raise ValueError("Subí al menos un audio de la voz a entrenar.")
-    job = train_run.write_job(exp_name, files, total, sample_rate=sample_rate, preset=preset)
+    job = train_run.write_job(
+        exp_name,
+        files,
+        total,
+        sample_rate=sample_rate,
+        preset=preset,
+        already_vocal=already_vocal,
+    )
     published = train_run.published_path(exp_name)
     if published.is_file():
         published.unlink()
@@ -1067,7 +1106,15 @@ def _log_progress(log_path: Path, progress):
     return report
 
 
-def execute_train(exp_name, dataset_files, epochs=None, progress=None, sample_rate=None, preset=None):
+def execute_train(
+    exp_name,
+    dataset_files,
+    epochs=None,
+    progress=None,
+    sample_rate=None,
+    preset=None,
+    already_vocal=False,
+):
     require_rvc_webui()
     assets = require_train_assets()
     exp_name = "".join(
@@ -1118,7 +1165,24 @@ def execute_train(exp_name, dataset_files, epochs=None, progress=None, sample_ra
             dataset_files,
             progress=_log_progress(log_path, progress),
             dereverb=bool(preset in {"calidad", "maxima", "Calidad", "Máxima"}),
+            already_vocal=bool(already_vocal),
         )
+        try:
+            from train_prep import format_train_eta
+            import audio_io
+
+            duration = 0.0
+            for item in dataset_files or []:
+                path = _src_path(item)
+                if path and os.path.isfile(path):
+                    duration += float(audio_io.get_duration(filename=path))
+            eta_line = format_train_eta(duration, total)
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write(eta_line + "\n")
+            if progress is not None:
+                progress(0.12, desc=eta_line)
+        except Exception:
+            pass
         dataset_dir = _prepare_dataset(dataset_files, exp_name, sample_rate=sr_hz)
         from train_prep import discard_prep_copies
 
