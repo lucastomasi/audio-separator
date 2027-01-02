@@ -1734,6 +1734,9 @@ def lyric_job(
         voice_saved = copied[0] if copied else result["voice"]
         final_saved = copied[1] if len(copied) > 1 else final
         note = f"Letra nueva lista. {saved_status(export_dir, copied)}"
+        warnings = result.get("warnings") or []
+        if warnings:
+            note = note + " " + " ".join(str(item) for item in warnings)
         from job_progress import finish
 
         finish(note, kind="ok")

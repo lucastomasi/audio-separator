@@ -8,6 +8,7 @@ import soundfile as sf
 import audio_io
 
 SR = 44100
+MIX_CEILING = 10 ** (-1.0 / 20.0)  # -1 dBFS
 
 
 def to_stereo(wave):
@@ -71,7 +72,19 @@ def mix_tracks(voice, instrumental, voice_db=0.0, instrumental_db=0.0):
     mixed = pad(voice) * db_to_gain(voice_db) + pad(instrumental) * db_to_gain(
         instrumental_db
     )
-    return np.clip(mixed, -1.0, 1.0).astype(np.float32)
+    return limit_mix(mixed)
+
+
+def limit_mix(mixed, ceiling=MIX_CEILING):
+    """Keep the mix under the ceiling without hard-clipping overs to ±1."""
+    audio = np.asarray(mixed, dtype=np.float32)
+    if audio.size == 0:
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    limit = float(ceiling)
+    if peak > limit > 0:
+        audio = audio * (limit / peak)
+    return audio.astype(np.float32)
 
 
 def remix_to_wav(

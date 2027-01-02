@@ -42,6 +42,10 @@ if [[ -w "$VC" ]]; then
     ln -sfn ../../../../../library/models/rvc/rmvpe.pt \
       "$VC/rvc/models/predictors/rmvpe.pt"
   fi
+  if [[ -f "$LIB_RVC/fcpe.pt" ]]; then
+    ln -sfn ../../../../../library/models/rvc/fcpe.pt \
+      "$VC/rvc/models/predictors/fcpe.pt"
+  fi
   if [[ -d "$LIB_RVC/hubert_base" ]]; then
     for name in config.json model.safetensors pytorch_model.bin preprocessor_config.json; do
       if [[ -f "$LIB_RVC/hubert_base/$name" ]]; then

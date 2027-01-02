@@ -4,6 +4,10 @@ import torch
 import torch.nn.functional as F
 import torchcrepe
 import faiss
+try:
+    faiss.omp_set_num_threads(1)
+except Exception:
+    pass
 import librosa
 import numpy as np
 from scipy import signal

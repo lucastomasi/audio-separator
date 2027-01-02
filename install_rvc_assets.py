@@ -33,6 +33,10 @@ DEFAULT_CAN = "/opt/audio-separator-models"
 
 # Relative paths inside the HF repo → local names under library/models/rvc/
 # Each local name → candidate paths inside the HF repo (first that exists wins).
+FCPE_URL = (
+    "https://huggingface.co/IAHispano/Applio/resolve/main/Resources/predictors/fcpe.pt"
+)
+
 HF_FILE_CANDIDATES = {
     "rmvpe.pt": ("rmvpe.pt", "rmvpe/rmvpe.pt", "assets/rmvpe/rmvpe.pt"),
     "f0G40k.pth": (
@@ -119,6 +123,9 @@ def missing_rvc_assets() -> list[str]:
         path = root / local
         if not path.is_file() or path.stat().st_size == 0:
             missing.append(local)
+    fcpe = root / "fcpe.pt"
+    if not fcpe.is_file() or fcpe.stat().st_size == 0:
+        missing.append("fcpe.pt")
     hubert_dir = root / "hubert_base"
     need = ("config.json", "preprocessor_config.json")
     for name in need:
@@ -381,6 +388,23 @@ def install_rvc_assets(log=None) -> list[str]:
             got = fut.result()
             if got:
                 written.append(got)
+
+    fcpe_dest = root / "fcpe.pt"
+    if fcpe_dest.is_file() and fcpe_dest.stat().st_size > 0:
+        _log("OK fcpe.pt")
+    else:
+        can_fcpe = can_root() / "rvc" / "fcpe.pt"
+        if can_fcpe.is_file() and can_fcpe.stat().st_size > 0:
+            _log("Usando lata local fcpe.pt")
+            _link_or_copy(can_fcpe, fcpe_dest)
+            written.append("fcpe.pt")
+        else:
+            try:
+                _http_download(FCPE_URL, fcpe_dest, log=_log)
+            except (urllib.error.URLError, OSError, RuntimeError) as exc:
+                raise RuntimeError(f"No se pudo instalar fcpe.pt: {exc}") from exc
+            _log(f"Listo fcpe.pt ({fcpe_dest.stat().st_size} bytes)")
+            written.append("fcpe.pt")
 
     for local_name, candidates in HF_OPTIONAL_CANDIDATES.items():
         dest = root / local_name

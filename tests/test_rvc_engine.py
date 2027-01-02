@@ -27,6 +27,15 @@ class RvcEngineTests(unittest.TestCase):
         self.assertIn("Faltan los modelos locales", str(ctx.exception))
         self.assertIn("Completar instalación", str(ctx.exception))
 
+    def test_missing_fcpe_asks_completar(self):
+        with mock.patch.object(rvc_engine, "local_hubert_path", return_value="/tmp/hubert"):
+            with mock.patch.object(rvc_engine, "local_rmvpe_path", return_value="/tmp/rmvpe.pt"):
+                with mock.patch.object(rvc_engine, "local_fcpe_path", return_value=None):
+                    with self.assertRaises(ValueError) as ctx:
+                        rvc_engine.require_support_models()
+        self.assertIn("fcpe.pt", str(ctx.exception))
+        self.assertIn("Completar instalación", str(ctx.exception))
+
     def test_convert_blocked_during_train(self):
         import occupancy
 
@@ -222,15 +231,21 @@ class RvcEngineTests(unittest.TestCase):
         rmvpe = os.path.join(tmp.name, "rmvpe.pt")
         with open(rmvpe, "wb") as handle:
             handle.write(b"r")
+        fcpe = os.path.join(tmp.name, "fcpe.pt")
+        with open(fcpe, "wb") as handle:
+            handle.write(b"f")
         vc = os.path.join(tmp.name, "vc")
         with mock.patch.object(rvc_engine, "local_hubert_path", return_value=hubert):
             with mock.patch.object(rvc_engine, "local_rmvpe_path", return_value=rmvpe):
-                with mock.patch.object(rvc_engine, "vc_root", return_value=vc):
-                    rvc_engine.sync_support_into_applio()
+                with mock.patch.object(rvc_engine, "local_fcpe_path", return_value=fcpe):
+                    with mock.patch.object(rvc_engine, "vc_root", return_value=vc):
+                        rvc_engine.sync_support_into_applio()
         dest = os.path.join(vc, "rvc", "models", "embedders", "contentvec", "config.json")
         self.assertTrue(os.path.lexists(dest))
         pred = os.path.join(vc, "rvc", "models", "predictors", "rmvpe.pt")
         self.assertTrue(os.path.lexists(pred))
+        pred_fcpe = os.path.join(vc, "rvc", "models", "predictors", "fcpe.pt")
+        self.assertTrue(os.path.lexists(pred_fcpe))
 
     def test_convert_source_requires_local_weights(self):
         import inspect
@@ -238,6 +253,25 @@ class RvcEngineTests(unittest.TestCase):
         src = inspect.getsource(rvc_engine.convert_voice)
         self.assertIn("require_support_models", src)
         self.assertIn("sync_support_into_applio", src)
+
+    def test_pipeline_limits_faiss_threads(self):
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "third_party",
+            "vc",
+            "rvc",
+            "infer",
+            "pipeline.py",
+        )
+        with open(path, encoding="utf-8") as handle:
+            src = handle.read()
+        self.assertIn("import faiss", src)
+        self.assertIn("faiss.omp_set_num_threads(1)", src)
+        import_at = src.index("import faiss")
+        omp_at = src.index("faiss.omp_set_num_threads(1)")
+        self.assertGreater(omp_at, import_at)
+        between = src[import_at:omp_at]
+        self.assertIn("try:", between)
 
 
 if __name__ == "__main__":

@@ -94,6 +94,7 @@ def require_train_assets():
     root = Path(rvc_support_dir())
     hubert_dir = root / "hubert_base"
     rmvpe = root / "rmvpe.pt"
+    fcpe = root / "fcpe.pt"
     g = root / "f0G40k.pth"
     d = root / "f0D40k.pth"
     g48 = root / "f0G48k.pth"
@@ -106,7 +107,12 @@ def require_train_assets():
         missing.append(
             "hubert_base/ (Transformers: config.json + model.safetensors o pytorch_model.bin)"
         )
-    for label, path in (("rmvpe.pt", rmvpe), ("f0G40k.pth", g), ("f0D40k.pth", d)):
+    for label, path in (
+        ("rmvpe.pt", rmvpe),
+        ("fcpe.pt", fcpe),
+        ("f0G40k.pth", g),
+        ("f0D40k.pth", d),
+    ):
         if not path.is_file() or path.stat().st_size == 0:
             missing.append(label)
     if missing:
@@ -123,6 +129,7 @@ def require_train_assets():
     return {
         "hubert": hubert,
         "rmvpe": rmvpe,
+        "fcpe": fcpe,
         "g": g,
         "d": d,
         "g48": g48 if has_48k else None,
@@ -320,14 +327,17 @@ def _run(
     env["OMP_NUM_THREADS"] = threads
     env["MKL_NUM_THREADS"] = threads
     try:
-        from rvc_engine import local_hubert_path, local_rmvpe_path
+        from rvc_engine import local_fcpe_path, local_hubert_path, local_rmvpe_path
 
         hubert = local_hubert_path()
         rmvpe = local_rmvpe_path()
+        fcpe = local_fcpe_path()
         if hubert:
             env["AUDIO_SEPARATOR_HUBERT_DIR"] = hubert
         if rmvpe:
             env["AUDIO_SEPARATOR_RMVPE"] = rmvpe
+        if fcpe:
+            env["AUDIO_SEPARATOR_FCPE"] = fcpe
     except Exception:
         pass
     env["AUDIO_SEPARATOR_RVC_LOGS"] = str(logs_root())
@@ -526,6 +536,8 @@ def _sync_assets(assets):
     hubert = Path(assets["hubert"])
     os.environ["AUDIO_SEPARATOR_HUBERT_DIR"] = str(hubert)
     os.environ["AUDIO_SEPARATOR_RMVPE"] = str(assets["rmvpe"])
+    if assets.get("fcpe"):
+        os.environ["AUDIO_SEPARATOR_FCPE"] = str(assets["fcpe"])
     if not os.access(str(RVC_ROOT), os.W_OK):
         return
     pred = RVC_ROOT / "rvc" / "models" / "predictors"
@@ -554,6 +566,9 @@ def _sync_assets(assets):
         )
 
     _replace_with_link(Path(assets["rmvpe"]), pred / "rmvpe.pt")
+    fcpe = assets.get("fcpe")
+    if fcpe:
+        _replace_with_link(Path(fcpe), pred / "fcpe.pt")
 
 
 _SAVEE_HELPER = '''

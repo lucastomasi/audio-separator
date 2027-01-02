@@ -33,7 +33,7 @@ done
 
 echo "==> RVC support → $CAN/rvc"
 rvc_ready=1
-for f in rmvpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
+for f in rmvpe.pt fcpe.pt f0G40k.pth f0D40k.pth hubert_base/model.safetensors hubert_base/config.json; do
   if [ ! -s "$CAN/rvc/$f" ]; then
     rvc_ready=0
   fi
