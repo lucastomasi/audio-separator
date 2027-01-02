@@ -21,6 +21,8 @@ class FullZipIsCannedTests(unittest.TestCase):
         self.assertIn("no baja ONNX en el Mac de destino", text)
         self.assertIn("no baja RVC en el Mac de destino", text)
         self.assertIn("third_party/vc", text)
+        self.assertIn("third_party/omnivoice", text)
+        self.assertIn("ensure_omni_venv.sh", text)
         self.assertNotIn("RVC-WebUI", text)
         self.assertIn("import gradio, torch", text)
         self.assertNotIn("import av, gradio, torch", text)
@@ -163,6 +165,8 @@ class BundlePyTests(unittest.TestCase):
             "voice_presets.py",
             "train_quality.py",
             "omnivoice_runner.py",
+            "job_progress.py",
+            "ui_queue.py",
         ):
             self.assertIn(name, names)
         self.assertNotIn("eleven_tts.py", names)

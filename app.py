@@ -78,6 +78,7 @@ from app_jobs import (
     cover_job,
     lock_download_button,
     lock_install_button,
+    lock_separate_button,
     lock_convert_button,
     lock_train_button,
     lock_join_button,
@@ -317,6 +318,13 @@ def get_gui():
                     elem_id="welcome-btn",
                 )
         status = gr.Markdown(_install_status_line(), elem_id="job-status")
+        job_toast = gr.HTML("", elem_id="job-toast")
+        job_cancel_btn = gr.Button(
+            "Cancelar",
+            variant="secondary",
+            elem_id="job-cancel-btn",
+            visible=True,
+        )
         import library as _lib_ui
 
         _lib_ui.ensure_dirs()
@@ -1766,7 +1774,7 @@ def get_gui():
             lock_song_button,
             outputs=[song_btn, status],
         )
-        song_lock.then(
+        song_event = song_lock.then(
             song_job,
             inputs=[
                 song_caption,
@@ -2238,7 +2246,11 @@ def get_gui():
             show_progress="full",
             concurrency_limit=1,
         )
-        separate_event = button_base.click(
+        separate_lock = button_base.click(
+            lock_separate_button,
+            outputs=[button_base, status],
+        )
+        separate_event = separate_lock.then(
             sound_separate,
             inputs=[
                 aud,
@@ -2278,6 +2290,18 @@ def get_gui():
                 from vc_runner import stop_vc_worker
 
                 stop_vc_worker()
+            except Exception:
+                pass
+            try:
+                from omnivoice_runner import stop_omni_worker
+
+                stop_omni_worker()
+            except Exception:
+                pass
+            try:
+                from job_progress import finish
+
+                finish("Cancelado.", kind="ok")
             except Exception:
                 pass
             return status_update(KIND_OK, "Cancelado.")
@@ -2493,6 +2517,26 @@ def get_gui():
             concurrency_limit=1,
         )
 
+        job_cancel_btn.click(
+            _cancel_jobs,
+            outputs=[status],
+            cancels=[
+                install_event,
+                download_event,
+                clip_event,
+                convert_event,
+                preview_event,
+                train_event,
+                remux_event,
+                chords_event,
+                join_event,
+                separate_event,
+                lyric_event,
+                lyric_transcribe_event,
+                tts_event,
+                song_event,
+            ],
+        )
         cancel_btn.click(
             _cancel_jobs,
             outputs=[status],
@@ -2510,6 +2554,7 @@ def get_gui():
                 lyric_event,
                 lyric_transcribe_event,
                 tts_event,
+                song_event,
             ],
         )
         rvc_cancel_btn.click(
@@ -2578,9 +2623,69 @@ def get_gui():
     return app
 
 
+HEAVY_HANDLERS = {
+    "install_rvc_job",
+    "audio_downloader",
+    "song_job",
+    "install_song_job",
+    "clip_for_clone",
+    "remux_job",
+    "rvc_job",
+    "preview_rvc_job",
+    "_on_train",
+    "train_rvc_job",
+    "test_trained_voice_job",
+    "chords_job",
+    "remix_job",
+    "sound_separate",
+    "batch_separate_job",
+    "lyric_job",
+    "transcribe_lyrics_job",
+    "install_tts_job",
+    "install_asr_job",
+    "apply_update_job",
+    "regenerate_lyric_line_job",
+    "lyric_quick_train_job",
+    "cover_job",
+    "install_omni_job",
+    "clone_voicestudio_job",
+    "speak_voicestudio_job",
+}
+
+
+def apply_queue_policy(demo):
+    """Light UI never waits behind a CPU job. Heavy jobs share one slot."""
+    import inspect
+
+    from ui_queue import HEAVY_CONCURRENCY_ID, LIGHT_CONCURRENCY_ID
+
+    cancelled = set()
+    for dep in demo.fns.values():
+        cancelled.update(dep.cancels or [])
+    for index, fn in demo.fns.items():
+        name = ""
+        if fn.fn is not None:
+            name = getattr(fn.fn, "__name__", "") or ""
+        generator = bool(fn.fn) and inspect.isgeneratorfunction(fn.fn)
+        heavy = name in HEAVY_HANDLERS or generator or index in cancelled
+        if heavy:
+            fn.concurrency_id = HEAVY_CONCURRENCY_ID
+            fn.concurrency_limit = 1
+            fn.queue = True
+        else:
+            fn.queue = False
+            fn.concurrency_id = LIGHT_CONCURRENCY_ID
+            if getattr(fn, "concurrency_limit", None) in (None, 1):
+                fn.concurrency_limit = 8
+    return demo
+
+
 def build_server():
     demo = get_gui()
-    demo.queue(default_concurrency_limit=1)
+    apply_queue_policy(demo)
+    from ui_queue import queue_kwargs
+
+    demo.queue(**queue_kwargs())
     return demo
 
 

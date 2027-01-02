@@ -45,9 +45,15 @@ def _ort_session(model_path, providers):
     if session is not None:
         return session
     options = ort.SessionOptions()
-    # One thread: Intel Mac + Gradio already share the core; dual ORT workers
-    # thrash during Separar without a real speed win on this hardware.
-    options.intra_op_num_threads = 1
+    # Stay on the caller thread (Intel Mac deadlocks if Run() hops workers),
+    # but let ORT use the same 2–4 CPU threads as OMP/MKL.
+    try:
+        from cpu_threads import ort_thread_count
+
+        intra = ort_thread_count()
+    except Exception:
+        intra = 2
+    options.intra_op_num_threads = intra
     options.inter_op_num_threads = 1
     options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -172,9 +178,12 @@ class MDX:
 
         self.model = params
         self.ort = _ort_session(model_path, self.provider)
-        self.process = lambda spec: self.ort.run(
-            None, {"input": spec.cpu().numpy()}
-        )[0]
+        self.process = self._run_ort
+        self._batch_ok = True
+
+    def _run_ort(self, spec):
+        array = spec.cpu().numpy() if hasattr(spec, "cpu") else spec
+        return self.ort.run(None, {"input": array})[0]
 
         self.prog = None
 
@@ -300,17 +309,31 @@ class MDX:
         total = len(windows)
         if total == 0:
             raise RuntimeError("MDX no armó ventanas de audio.")
+        batch = 1
+        if self.device.type == "cpu" and total > 1 and getattr(self, "_batch_ok", True):
+            batch = 2
         pw = []
         with torch.no_grad():
-            for index, mix_wave in enumerate(windows, start=1):
+            index = 0
+            while index < total:
                 try:
                     from occupancy import raise_if_cancelled
 
                     raise_if_cancelled()
                 except ImportError:
                     pass
-                spec = self.model.stft(mix_wave)
-                processed_spec = torch.tensor(self.process(spec))
+                take = min(batch, total - index)
+                chunk = torch.cat(windows[index:index + take], dim=0)
+                spec = self.model.stft(chunk)
+                try:
+                    processed = self.process(spec)
+                except Exception:
+                    if take > 1:
+                        self._batch_ok = False
+                        batch = 1
+                        continue
+                    raise
+                processed_spec = torch.from_numpy(np.asarray(processed))
                 processed_wav = self.model.istft(
                     processed_spec.to(self.device)
                 )
@@ -322,6 +345,7 @@ class MDX:
                     .numpy()
                 )
                 pw.append(processed_wav)
+                index += take
                 if on_chunk is not None:
                     on_chunk(index, total)
         processed_signal = np.concatenate(pw, axis=-1)
@@ -494,7 +518,12 @@ def _execute_mdx(
         return mdx_sess.process_wave(audio, m_threads, on_chunk=on_chunk)
 
     previous_threads = torch.get_num_threads()
-    torch.set_num_threads(1)
+    try:
+        from cpu_threads import ort_thread_count
+
+        torch.set_num_threads(max(1, min(2, ort_thread_count())))
+    except Exception:
+        torch.set_num_threads(1)
     try:
         if denoise:
             mid = (progress_span[0] + progress_span[1]) / 2.0

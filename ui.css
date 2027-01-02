@@ -467,16 +467,45 @@ div.progress-bar {
   box-shadow: var(--as-shadow) !important;
 }
 
-#job-status.is-run::before {
+#job-status.is-run::before,
+#job-status[data-running="1"]::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   margin-right: 8px;
   border-radius: 50%;
-  background: var(--as-gold-fill);
-  animation: as-pulse 1s ease-in-out infinite;
+  border: 2px solid var(--as-gold-fill);
+  border-top-color: transparent;
+  background: transparent;
+  animation: as-spin 0.8s linear infinite;
   vertical-align: middle;
+}
+
+@keyframes as-spin {
+  to { transform: rotate(360deg); }
+}
+
+#job-toast {
+  display: none;
+  position: sticky;
+  top: 52px;
+  z-index: 41;
+  margin: 6px 0 0 !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  background: var(--as-gold-bg) !important;
+  color: var(--as-text) !important;
+  border: 1px solid var(--as-border-strong) !important;
+  font-size: 0.84rem !important;
+}
+
+#job-toast.is-on {
+  display: block;
+}
+
+#job-cancel-btn {
+  margin: 6px 0 0 !important;
 }
 
 @keyframes as-pulse {

@@ -23,6 +23,17 @@ _WEIGHT_NAMES = (
 )
 
 _lock = threading.Lock()
+_omni_proc: subprocess.Popen | None = None
+
+
+def stop_omni_worker() -> None:
+    proc = _omni_proc
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.kill()
+    except OSError:
+        pass
 
 
 def _paths():
@@ -174,6 +185,7 @@ def synthesize(
         "ref_text": ref_text or "",
         "instruct": instruct or "",
     }
+    global _omni_proc
     with _lock:
         os.makedirs(os.path.dirname(paths["log"]), exist_ok=True)
         log = open(paths["log"], "a", encoding="utf-8")
@@ -188,10 +200,12 @@ def synthesize(
                 bufsize=1,
                 env=_worker_env(),
             )
+            _omni_proc = proc
             log.write(f"\n--- omnivoice worker pid={proc.pid} ---\n")
             log.flush()
             reply = _talk(proc, job, progress, timeout)
         finally:
+            _omni_proc = None
             log.close()
     if reply.get("ok") and reply.get("path") and os.path.isfile(reply["path"]):
         return os.path.abspath(reply["path"])

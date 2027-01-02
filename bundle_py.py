@@ -41,6 +41,8 @@ BUNDLE_PY = (
     "bundle_py.py",
     "pwa_server.py",
     "cpu_threads.py",
+    "job_progress.py",
+    "ui_queue.py",
     "tts_clone.py",
     "lyric_swap.py",
     "lyrics_asr.py",

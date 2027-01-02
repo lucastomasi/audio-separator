@@ -110,6 +110,13 @@ def _usable_valueerror(exc: BaseException) -> str | None:
 def fail(where: str, exc: BaseException, user_msg: str) -> str:
     """Log the exception; return a short Spanish line for the status bar."""
     owned = _usable_valueerror(exc)
+    try:
+        from occupancy import is_busy_error
+
+        if is_busy_error(exc):
+            return owned or user_msg
+    except Exception:
+        pass
     log_exception(where, exc)
     return owned or user_msg
 

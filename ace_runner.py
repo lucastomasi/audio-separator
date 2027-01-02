@@ -29,6 +29,17 @@ _COMPONENTS = {
 }
 
 _lock = threading.Lock()
+_song_proc: subprocess.Popen | None = None
+
+
+def stop_song_worker() -> None:
+    proc = _song_proc
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.kill()
+    except OSError:
+        pass
 
 
 def _paths():
@@ -180,6 +191,7 @@ def generate_song(
         "checkpoints": paths["checkpoints"],
         "out_dir": paths["out"],
     }
+    global _song_proc
     with _lock:
         os.makedirs(os.path.dirname(paths["log"]), exist_ok=True)
         log = open(paths["log"], "a", encoding="utf-8")
@@ -194,10 +206,12 @@ def generate_song(
                 bufsize=1,
                 env=_worker_env(),
             )
+            _song_proc = proc
             log.write(f"\n--- song worker pid={proc.pid} ---\n")
             log.flush()
             reply = _talk(proc, job, progress, timeout)
         finally:
+            _song_proc = None
             log.close()
     if reply.get("ok") and reply.get("path") and os.path.isfile(reply["path"]):
         return os.path.abspath(reply["path"])
@@ -218,6 +232,12 @@ def _talk(proc: subprocess.Popen, job: dict, progress, timeout: float) -> dict:
         deadline = time.time() + timeout
         reply = {}
         for raw in proc.stdout:
+            try:
+                from occupancy import raise_if_cancelled
+
+                raise_if_cancelled()
+            except ImportError:
+                pass
             if time.time() > deadline:
                 raise ValueError("El generador tardó demasiado.")
             raw = raw.strip()

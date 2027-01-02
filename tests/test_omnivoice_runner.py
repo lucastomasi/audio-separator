@@ -95,6 +95,9 @@ class OmniRunnerTests(unittest.TestCase):
                 omnivoice_runner.synthesize("hola", dest)
         self.assertIn("no produjo audio", str(ctx.exception).lower())
 
+    def test_stop_omni_worker_is_idle_safe(self):
+        omnivoice_runner.stop_omni_worker()
+
     def test_install_script_and_pins(self):
         with open(os.path.join(ROOT, "requirements-omni.txt")) as handle:
             req = handle.read()

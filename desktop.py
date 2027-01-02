@@ -304,6 +304,12 @@ def main():
         except Exception:
             pass
         try:
+            from omnivoice_runner import stop_omni_worker
+
+            stop_omni_worker()
+        except Exception:
+            pass
+        try:
             from runpod_train import stop_pod
 
             stop_pod()

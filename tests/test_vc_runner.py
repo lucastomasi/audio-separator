@@ -8,6 +8,12 @@ import vc_runner
 
 
 class VcRunnerWorkerTests(unittest.TestCase):
+    def setUp(self):
+        import occupancy
+
+        occupancy.clear_cancel()
+        self.addCleanup(occupancy.clear_cancel)
+
     def test_run_vc_infer_uses_worker_json(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

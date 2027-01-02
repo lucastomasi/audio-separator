@@ -219,7 +219,56 @@ def install_rvc_job(current_aud=None, progress=gr.Progress()):
 
 
 
+SKIP_BUSY = "Había un trabajo en curso. No lancé el segundo. Esperá o pulsá Cancelar."
+
+
+def _busy_lock(unlock, idle_label):
+    from job_progress import busy_message, note_busy_click, set_toast
+
+    msg = busy_message()
+    if msg:
+        note_busy_click()
+        set_toast(msg)
+        return unlock() if callable(unlock) else gr.update(), status_update(KIND_RUN, msg)
+    return None
+
+
+def heavy_preflight():
+    from job_progress import busy_message, note_busy_click, set_toast
+
+    msg = busy_message()
+    if msg:
+        note_busy_click()
+        set_toast(msg)
+        return status_update(KIND_RUN, msg)
+    return gr.update()
+
+
+def guard_heavy_job():
+    from job_progress import busy_message, set_toast, take_skip
+
+    if take_skip():
+        msg = busy_message() or SKIP_BUSY
+        set_toast(msg)
+        return msg
+    msg = busy_message()
+    if msg:
+        set_toast(msg)
+        return msg
+    return None
+
+
+def lock_separate_button():
+    busy = _busy_lock(unlock_run_button, "Separar audio")
+    if busy:
+        return busy
+    return lock_run_button()
+
+
 def lock_download_button():
+    busy = _busy_lock(unlock_download_button, "Descargar")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Descargando…"),
         status_update(KIND_RUN, "Descargando de YouTube…"),
@@ -272,6 +321,9 @@ def unlock_download_button():
 
 
 def lock_install_button():
+    busy = _busy_lock(unlock_install_button, "Completar instalación")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Instalando…"),
         status_update(KIND_RUN, RUN_INSTALL),
@@ -283,6 +335,9 @@ def unlock_install_button():
 
 
 def lock_convert_button():
+    busy = _busy_lock(unlock_convert_button, "Convertir voz")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Convirtiendo…"),
         status_update(KIND_RUN, RUN_CONVERT),
@@ -294,6 +349,9 @@ def unlock_convert_button():
 
 
 def lock_train_button():
+    busy = _busy_lock(unlock_train_button, "Entrenar")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Entrenando…"),
         status_update(KIND_RUN, RUN_TRAIN),
@@ -305,6 +363,9 @@ def unlock_train_button():
 
 
 def lock_join_button():
+    busy = _busy_lock(unlock_join_button, "Unir")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Uniendo…"),
         status_update(KIND_RUN, RUN_REMIX),
@@ -316,6 +377,9 @@ def unlock_join_button():
 
 
 def lock_clip_button():
+    busy = _busy_lock(unlock_clip_button, "Recortar")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Recortando…"),
         status_update(KIND_RUN, RUN_CLIP),
@@ -327,6 +391,9 @@ def unlock_clip_button():
 
 
 def lock_chords_button():
+    busy = _busy_lock(unlock_chords_button, "Estimar acordes")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Estimando…"),
         status_update(KIND_RUN, RUN_CHORDS),
@@ -470,6 +537,18 @@ def _premium_block(feature):
 
 def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
     unlock = unlock_download_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return (
+            _keep(),
+            _keep(),
+            gr.update(),
+            status_update(KIND_RUN, skipped),
+            unlock,
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
     blocked = _premium_block("youtube")
     if blocked:
         return (
@@ -495,10 +574,15 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
             gr.update(),
         )
     from youtube_lib import download_media, identity_line, probe_youtube
+    from job_progress import finish, wrap_progress
+    import occupancy
 
     video_error = None
     video_path = None
+    progress = wrap_progress(progress, "youtube", "Descargando de YouTube")
     try:
+        occupancy.clear_cancel()
+        occupancy.acquire(occupancy.HOLD_YOUTUBE)
         ident = probe_youtube(url_media)
         line = identity_line(ident["channel"], ident["title"], ident["id"])
         try:
@@ -533,6 +617,7 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         except Exception:
             pass
     except ValueError as error:
+        finish(str(error), kind="error")
         return (
             _keep(),
             _keep(),
@@ -544,6 +629,7 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
             gr.update(),
         )
     except Exception as error:
+        finish("No pude descargar.", kind="error")
         return (
             _keep(),
             _keep(),
@@ -554,6 +640,11 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
             gr.update(),
             gr.update(),
         )
+    finally:
+        try:
+            occupancy.release(occupancy.HOLD_YOUTUBE)
+        except Exception:
+            pass
     song = export_stem(ident["title"])
     try:
         export_dir, copied, path, video_path = export_youtube_files(
@@ -600,6 +691,7 @@ def audio_downloader(url_media, with_video=True, progress=gr.Progress()):
         pass
     video_out = video_path if video_path else None
     files_out = copied or None
+    finish(status, kind="ok")
     return (
         path,
         video_out,
@@ -857,10 +949,16 @@ def train_rvc_job(
     preset=None,
 ):
     unlock = unlock_train_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return refresh_library_ui(), status_update(KIND_RUN, skipped), unlock
     blocked = _premium_block("train")
     if blocked:
         return refresh_library_ui(), status_update(KIND_ERROR, blocked), unlock
     channel_note = None
+    from job_progress import finish, wrap_progress
+
+    progress = wrap_progress(progress, "train", "Entrenando")
     try:
         from rvc_train import train_voice
 
@@ -899,6 +997,7 @@ def train_rvc_job(
         if channel_note:
             note = f"{channel_note} {note}"
         bar = _ok(note)
+        finish(note, kind="ok")
         return rvc_upd, bar, unlock
     except ValueError as error:
         rvc_upd = refresh_library_ui()
@@ -907,10 +1006,12 @@ def train_rvc_job(
             bar = status_update(KIND_RUN, text)
         else:
             bar = _err("train_rvc_job", error, MSG_TRAIN)
+        finish(text, kind="error")
         return rvc_upd, bar, unlock
     except Exception as error:
         rvc_upd = refresh_library_ui()
         bar = _err("train_rvc_job", error, MSG_TRAIN)
+        finish(MSG_TRAIN, kind="error")
         return rvc_upd, bar, unlock
 
 
@@ -936,9 +1037,15 @@ def rvc_job(
     from rvc_engine import convert_voice
 
     unlock = unlock_convert_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return _keep(), _keep(), status_update(KIND_RUN, skipped), unlock
     blocked = _premium_block("rvc")
     if blocked:
         return _keep(), _keep(), status_update(KIND_ERROR, blocked), unlock
+    from job_progress import wrap_progress
+
+    progress = wrap_progress(progress, "convert", "Convirtiendo voz")
     try:
         progress(0.08, desc="Preparando motor de conversión…")
     except Exception:
@@ -947,6 +1054,9 @@ def rvc_job(
     audio_path = _gradio_path(audio_path)
     if not audio_path or not os.path.isfile(audio_path):
         msg = "Falta el audio a convertir. Cargalo en este tab."
+        from job_progress import finish
+
+        finish(msg, kind="error")
         return _keep(), _keep(), status_update(KIND_ERROR, msg), unlock
     train_paths = []
     for item in train_files or []:
@@ -954,6 +1064,9 @@ def rvc_job(
         if got:
             train_paths.append(os.path.abspath(got))
     if os.path.abspath(audio_path) in train_paths and not allow_same:
+        from job_progress import finish
+
+        finish("Ese archivo está en Entrenar.", kind="error")
         return (
             _keep(),
             _keep(),
@@ -971,6 +1084,9 @@ def rvc_job(
         model_path = library.place_voice_file(model_path, stem)
     if not model_path:
         msg = "Elegí un modelo en Convertir."
+        from job_progress import finish
+
+        finish(msg, kind="error")
         return _keep(), _keep(), status_update(KIND_ERROR, msg), unlock
     index_path = library.find_index_for_model(model_path) if model_path else None
     try:
@@ -1014,18 +1130,28 @@ def rvc_job(
         name = os.path.basename(audio_path)
         model_name = os.path.splitext(os.path.basename(model_path))[0]
         index_bit = "sí" if index_path else "no"
+        note = (
+            f"Melodía: {name}. Voz: {model_name}. Índice: {index_bit}. "
+            f"{saved_status(os.path.dirname(out_path), [out_path])}"
+        )
+        from job_progress import finish
+
+        finish(note, kind="ok")
         return (
             out_path,
             out_path,
-            _ok(
-                f"Melodía: {name}. Voz: {model_name}. Índice: {index_bit}. "
-                f"{saved_status(os.path.dirname(out_path), [out_path])}"
-            ),
+            _ok(note),
             unlock,
         )
     except ValueError as error:
+        from job_progress import finish
+
+        finish(str(error), kind="error")
         return _keep(), _keep(), _err("rvc_job", error, MSG_CONVERT), unlock
     except Exception as error:
+        from job_progress import finish
+
+        finish(MSG_CONVERT, kind="error")
         return _keep(), _keep(), _err("rvc_job", error, MSG_CONVERT), unlock
 
 
@@ -1040,6 +1166,12 @@ def remix_job(
     progress=gr.Progress(),
 ):
     unlock = unlock_join_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return _keep(), _keep(), status_update(KIND_RUN, skipped), unlock
+    from job_progress import wrap_progress
+
+    progress = wrap_progress(progress, "remix", "Uniendo pistas")
     try:
         try:
             progress(0.3, desc="Uniendo pistas…")
@@ -1071,15 +1203,25 @@ def remix_job(
         export_dir, copied = copy_to_downloads([final], [label], song=song)
         saved = copied[0] if copied else final
         fmt = (target_format or "WAV").upper()
+        note = f"Pistas unidas ({fmt}). {saved_status(export_dir, copied)}"
+        from job_progress import finish
+
+        finish(note, kind="ok")
         return (
             saved,
             saved,
-            _ok(f"Pistas unidas ({fmt}). {saved_status(export_dir, copied)}"),
+            _ok(note),
             unlock,
         )
     except ValueError as error:
+        from job_progress import finish
+
+        finish(str(error), kind="error")
         return _keep(), _keep(), _err("remix_job", error, MSG_REMIX), unlock
     except Exception as error:
+        from job_progress import finish
+
+        finish(MSG_REMIX, kind="error")
         return _keep(), _keep(), _err("remix_job", error, MSG_REMIX), unlock
 
 
@@ -1132,6 +1274,12 @@ def remux_job(video_path, audio_path, progress=gr.Progress()):
 def chords_job(audio_path, progress=gr.Progress()):
     unlock = unlock_chords_button()
     empty = _keep(), _keep(), unlock
+    skipped = guard_heavy_job()
+    if skipped:
+        return empty[0], empty[1], status_update(KIND_RUN, skipped), unlock
+    from job_progress import finish, wrap_progress
+
+    progress = wrap_progress(progress, "chords", "Estimando acordes")
     try:
         path = _gradio_path(audio_path)
         if not path or not os.path.isfile(str(path)):
@@ -1156,17 +1304,21 @@ def chords_job(audio_path, progress=gr.Progress()):
             label = export_label(song, "acordes")
             export_dir, copied = copy_to_downloads([out_path], [label], song=song)
             saved = copied[0] if copied else out_path
+            note = f"Listo. {saved_status(export_dir, copied)}"
+            finish(note, kind="ok")
             return (
                 text,
                 saved,
-                _ok(f"Listo. {saved_status(export_dir, copied)}"),
+                _ok(note),
                 unlock,
             )
         finally:
             occupancy.release(occupancy.HOLD_CHORDS)
     except ValueError as error:
+        finish(str(error), kind="error")
         return empty[0], empty[1], _err("chords_job", error, MSG_CHORDS), unlock
     except Exception as error:
+        finish(MSG_CHORDS, kind="error")
         return empty[0], empty[1], _err("chords_job", error, MSG_CHORDS), unlock
 
 
@@ -1202,6 +1354,9 @@ def cover_job(title, artist, audio_path, artistic):
 
 
 def lock_lyric_button():
+    busy = _busy_lock(unlock_lyric_button, "Cambiar letra")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Cambiando letra…"),
         status_update(KIND_RUN, RUN_LYRIC),
@@ -1409,10 +1564,16 @@ def lyric_job(
 ):
     unlock = unlock_lyric_button()
     keep = (_keep(), _keep(), _keep(), unlock)
+    skipped = guard_heavy_job()
+    if skipped:
+        return keep[0], keep[1], keep[2], status_update(KIND_RUN, skipped), unlock
     blocked = _premium_block("lyric")
     if blocked:
         return keep[0], keep[1], keep[2], status_update(KIND_ERROR, blocked), unlock
     import occupancy
+    from job_progress import wrap_progress
+
+    progress = wrap_progress(progress, "lyric", "Cambiando letra")
 
     try:
         occupancy.clear_cancel()
@@ -1478,16 +1639,26 @@ def lyric_job(
         )
         voice_saved = copied[0] if copied else result["voice"]
         final_saved = copied[1] if len(copied) > 1 else final
+        note = f"Letra nueva lista. {saved_status(export_dir, copied)}"
+        from job_progress import finish
+
+        finish(note, kind="ok")
         return (
             voice_saved,
             final_saved,
             final_saved,
-            _ok(f"Letra nueva lista. {saved_status(export_dir, copied)}"),
+            _ok(note),
             unlock,
         )
     except ValueError as error:
+        from job_progress import finish
+
+        finish(str(error), kind="error")
         return _keep(), _keep(), _keep(), _err("lyric_job", error, MSG_LYRIC), unlock
     except Exception as error:
+        from job_progress import finish
+
+        finish(MSG_LYRIC, kind="error")
         return _keep(), _keep(), _keep(), _err("lyric_job", error, MSG_LYRIC), unlock
     finally:
         occupancy.release(occupancy.HOLD_LYRIC)
@@ -1732,15 +1903,24 @@ def apply_update_job():
 
 def batch_separate_job(files, stem, target_format="MP3", progress=gr.Progress()):
     """Premium: separate several local songs in one pass."""
+    skipped = guard_heavy_job()
+    if skipped:
+        return None, status_update(KIND_RUN, skipped)
     blocked = _premium_block("batch")
     if blocked:
         return None, status_update(KIND_ERROR, blocked)
+    from job_progress import wrap_progress
+
+    progress = wrap_progress(progress, "batch", "Separando lote")
     paths = []
     for item in files or []:
         path = _gradio_path(item) or (item if isinstance(item, str) else None)
         if path and os.path.isfile(str(path)):
             paths.append(str(path))
     if not paths:
+        from job_progress import finish
+
+        finish("Elegí al menos una canción para el lote.", kind="error")
         return None, status_update(KIND_ERROR, "Elegí al menos una canción para el lote.")
     from uvr_runtime import _sound_separate
     import licensing
@@ -1793,11 +1973,15 @@ def batch_separate_job(files, stem, target_format="MP3", progress=gr.Progress())
                 copied_all.extend(copied if isinstance(copied, list) else [copied])
         except Exception as error:
             errors.append(f"{os.path.basename(path)}: {error}")
+    from job_progress import finish
+
     if not copied_all and errors:
+        finish("No pude separar el lote.", kind="error")
         return None, status_update(KIND_ERROR, "No pude separar el lote. " + errors[0])
     note = f"Lote listo: {len(paths) - len(errors)} de {total} canciones."
     if errors:
         note += " Algunas fallaron."
+    finish(note, kind="ok")
     return copied_all or None, _ok(note)
 
 
@@ -2123,6 +2307,9 @@ def voicestudio_status_text():
 
 
 def lock_omni_install_button():
+    busy = _busy_lock(unlock_omni_install_button, "Instalar motor VoiceStudio")
+    if busy:
+        return busy
     return (
         gr.update(interactive=False, value="Instalando VoiceStudio…"),
         status_update(KIND_RUN, "Instalando VoiceStudio… baja el motor y los pesos, puede tardar."),
@@ -2135,6 +2322,12 @@ def unlock_omni_install_button():
 
 def install_omni_job(progress=gr.Progress()):
     unlock = unlock_omni_install_button()
+    skipped = guard_heavy_job()
+    if skipped:
+        return status_update(KIND_RUN, skipped), gr.update(), gr.update(), unlock
+    from job_progress import finish, wrap_progress
+
+    progress = wrap_progress(progress, "install_omni", "Instalando VoiceStudio")
     lines = []
 
     def _log(msg):
@@ -2150,6 +2343,7 @@ def install_omni_job(progress=gr.Progress()):
 
         install_engine(log=_log)
         note = "VoiceStudio listo. Ya podés clonar y hablar en esta Mac."
+        finish(note, kind="ok")
         return (
             _ok(note),
             "\n".join(lines[-12:] + [note]),
@@ -2159,6 +2353,7 @@ def install_omni_job(progress=gr.Progress()):
     except Exception as error:
         from ui_status import MSG_INSTALL_OMNI
 
+        finish(MSG_INSTALL_OMNI, kind="error")
         return (
             _err("install_omni_job", error, MSG_INSTALL_OMNI),
             "\n".join(lines[-12:]) or MSG_INSTALL_OMNI,
@@ -2170,10 +2365,22 @@ def install_omni_job(progress=gr.Progress()):
 def clone_voicestudio_job(ref_audio, text, instruct, progress=gr.Progress()):
     import voicestudio
     from app_env import data_dir
+    from job_progress import finish, wrap_progress
 
+    skipped = guard_heavy_job()
+    if skipped:
+        return None, status_update(KIND_RUN, skipped)
     ref_audio = _gradio_path(ref_audio)
     dest = os.path.join(data_dir(), "clone_output", "voicestudio.wav")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
+    import occupancy
+
+    try:
+        occupancy.clear_cancel()
+        occupancy.acquire(occupancy.HOLD_OMNI)
+    except ValueError as error:
+        return None, _err("clone_voicestudio_job", error, "No se pudo clonar la voz.")
+    progress = wrap_progress(progress, "omni", "Generando con VoiceStudio")
     try:
         if ref_audio and os.path.isfile(str(ref_audio)):
             voicestudio.clone(text, ref_audio, dest, language="es")
@@ -2181,9 +2388,14 @@ def clone_voicestudio_job(ref_audio, text, instruct, progress=gr.Progress()):
             voicestudio.design(text, dest, instruct=instruct, language="es")
         else:
             voicestudio.speak(text, dest, language="es")
-        return dest, _ok("VoiceStudio generó el audio en esta Mac.")
+        note = "VoiceStudio generó el audio en esta Mac."
+        finish(note, kind="ok")
+        return dest, _ok(note)
     except Exception as error:
+        finish("No se pudo clonar la voz.", kind="error")
         return None, _err("clone_voicestudio_job", error, "No se pudo clonar la voz.")
+    finally:
+        occupancy.release(occupancy.HOLD_OMNI)
 
 
 def speak_voicestudio_job(text, instruct, progress=gr.Progress()):
