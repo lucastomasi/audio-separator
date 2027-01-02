@@ -435,6 +435,33 @@ def cleanup_work_temps():
                 pass
 
 
+def _safe_download_name(name):
+    """Keep persisted upload names short. Never chain -subido onto -subido."""
+    raw = os.path.basename(str(name or "").replace("\\", "/")) or "audio.wav"
+    stem, ext = os.path.splitext(raw)
+    ext = ext or ".wav"
+    while stem.endswith("-subido"):
+        stem = stem[: -len("-subido")]
+    stem = stem.strip(".-") or "audio"
+    # Leave room for a short uniqueness suffix under NAME_MAX (255).
+    if len(stem) > 80:
+        stem = stem[:80]
+    return stem + ext
+
+
+def _same_audio_bytes(left, right):
+    try:
+        if not left or not right:
+            return False
+        if not os.path.isfile(left) or not os.path.isfile(right):
+            return False
+        if os.path.realpath(left) == os.path.realpath(right):
+            return True
+        return os.path.getsize(left) == os.path.getsize(right) and os.path.getsize(left) > 0
+    except OSError:
+        return False
+
+
 def persist_audio_file(path, orig_name=None):
     """Copy a Gradio temp upload into data/downloads so reload can restore it."""
     path = _gradio_path(path)
@@ -450,11 +477,25 @@ def persist_audio_file(path, orig_name=None):
         return os.path.abspath(path)
     if is_inside(real, exports_dir()):
         return os.path.abspath(path)
-    name = os.path.basename(str(orig_name or path).replace("\\", "/")) or "audio.wav"
+    name = _safe_download_name(orig_name or path)
     dest = os.path.join(dest_dir, name)
     if os.path.isfile(dest) and os.path.realpath(dest) != real:
+        if _same_audio_bytes(dest, path):
+            return os.path.abspath(dest)
         stem, ext = os.path.splitext(name)
-        dest = os.path.join(dest_dir, f"{stem}-subido{ext or '.wav'}")
+        digest = ""
+        try:
+            import hashlib
+
+            hasher = hashlib.sha256()
+            with open(path, "rb") as handle:
+                hasher.update(handle.read(1024 * 1024))
+            digest = hasher.hexdigest()[:8]
+        except OSError:
+            digest = "dup"
+        dest = os.path.join(dest_dir, f"{stem}-{digest}{ext or '.wav'}")
+        if os.path.isfile(dest) and _same_audio_bytes(dest, path):
+            return os.path.abspath(dest)
     if os.path.realpath(dest) != real:
         shutil.copy2(path, dest)
     return os.path.abspath(dest)
@@ -495,11 +536,31 @@ def remember_song(
                 "last_youtube_channel": None,
                 "last_youtube_title": None,
                 "last_youtube_id": None,
-                "last_vocal_path": None,
-                "last_vocal_song": None,
-                "last_vocal_source": None,
             }
         )
+        previous = None
+        try:
+            previous = library.get_session_meta().get("last_audio_path")
+        except Exception:
+            previous = None
+        same_song = (
+            previous
+            and path
+            and os.path.isfile(str(previous))
+            and os.path.isfile(str(path))
+            and (
+                os.path.realpath(str(previous)) == os.path.realpath(str(path))
+                or _same_audio_bytes(previous, path)
+            )
+        )
+        if not same_song:
+            fields.update(
+                {
+                    "last_vocal_path": None,
+                    "last_vocal_song": None,
+                    "last_vocal_source": None,
+                }
+            )
     elif video_path is not None:
         fields["last_video_path"] = video_path
     library.set_session_meta(**fields)
@@ -750,19 +811,28 @@ def on_audio_ready(audio_value):
 
             meta = library.get_session_meta()
             last = meta.get("last_audio_path")
-            same = last and os.path.isfile(str(path)) and os.path.realpath(
-                str(path)
-            ) == os.path.realpath(str(last))
+            same = bool(
+                last
+                and os.path.isfile(str(path))
+                and (
+                    os.path.realpath(str(path)) == os.path.realpath(str(last))
+                    or _same_audio_bytes(path, last)
+                )
+            )
             if not same:
                 persisted = persist_audio_file(audio_value, orig_name=orig) or path
-                remember_song(
-                    persisted,
-                    stem=export_stem(orig or persisted),
-                    clip_start=0,
-                    clear_video=True,
-                )
-                cleanup_work_temps()
-                path = persisted
+                if last and _same_audio_bytes(persisted, last):
+                    same = True
+                    path = last
+                else:
+                    remember_song(
+                        persisted,
+                        stem=export_stem(orig or persisted),
+                        clip_start=0,
+                        clear_video=True,
+                    )
+                    cleanup_work_temps()
+                    path = persisted
         except Exception:
             pass
         return (
@@ -774,12 +844,12 @@ def on_audio_ready(audio_value):
             _keep() if same else None,
         )
     return (
-        _keep(),
+        None,
         gr.update(interactive=False, value="Separar audio"),
         _ok(IDLE_STATUS),
         _chords_button_for_audio(None),
-        _keep(),
-        _keep(),
+        None,
+        None,
     )
 
 
@@ -1465,9 +1535,12 @@ def transcribe_lyrics_job(
     language="es",
     force=False,
     progress=gr.Progress(),
+    quiet=False,
 ):
     blocked = _premium_block("lyric")
     if blocked:
+        if quiet:
+            return _keep(), _keep(), _keep()
         return _keep(), _keep(), status_update(KIND_ERROR, blocked)
     song_path = _gradio_path(song_path)
     vocal_path = _gradio_path(vocal_path)
@@ -1485,11 +1558,16 @@ def transcribe_lyrics_job(
         cached = None if force else load_cached_transcript(vocal)
         if cached:
             text = transcript_text(cached)
-            return (
-                text,
-                text,
-                _ok("Letra original en caché. Editá solo las líneas que quieras cambiar."),
+            status = (
+                _keep()
+                if quiet
+                else _ok("Letra original en caché. Editá solo las líneas que quieras cambiar.")
             )
+            return (text, text, status)
+        from lyrics_asr import asr_ready
+
+        if quiet and not asr_ready():
+            return _keep(), _keep(), _keep()
         # Spanish by default; Whisper auto-detects the sung language.
         payload = transcribe_vocal(
             vocal,
@@ -1499,16 +1577,21 @@ def transcribe_lyrics_job(
         )
         text = transcript_text(payload)
         lang = payload.get("language") or language or "es"
-        return (
-            text,
-            text,
-            _ok(
+        status = (
+            _keep()
+            if quiet
+            else _ok(
                 f"Letra original lista ({lang}). Editá solo las líneas que quieras cambiar."
-            ),
+            )
         )
+        return (text, text, status)
     except ValueError as error:
+        if quiet:
+            return _keep(), _keep(), _keep()
         return _keep(), _keep(), _err("transcribe_lyrics_job", error, MSG_TRANSCRIBE)
     except Exception as error:
+        if quiet:
+            return _keep(), _keep(), _keep()
         return _keep(), _keep(), _err("transcribe_lyrics_job", error, MSG_TRANSCRIBE)
 
 

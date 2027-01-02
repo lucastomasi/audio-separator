@@ -52,6 +52,9 @@ jobs:
           pedalboard picklescan safetensors pywebview
           torch torchaudio onnxruntime
           cryptography imageio-ffmpeg
+          playwright
+      - name: Chromium for Playwright UI flow checks
+        run: python -m playwright install chromium
       - run: PYTHONPATH=. python -m unittest discover -s tests -q
       - name: OmniVoice import smoke (CPU, no weight download)
         run: |

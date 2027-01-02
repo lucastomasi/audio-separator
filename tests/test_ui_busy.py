@@ -37,7 +37,10 @@ class BusyUiTests(unittest.TestCase):
     def setUpClass(cls):
         cls._sync_playwright = staticmethod(_playwright_or_skip())
         cls._old_token = os.environ.get("AUDIO_SEPARATOR_TOKEN")
+        cls._old_data = os.environ.get("AUDIO_SEPARATOR_DATA")
         os.environ["AUDIO_SEPARATOR_TOKEN"] = "b" * 32
+        cls._tmpdir = __import__("tempfile").TemporaryDirectory()
+        os.environ["AUDIO_SEPARATOR_DATA"] = cls._tmpdir.name
         cls.token = os.environ["AUDIO_SEPARATOR_TOKEN"]
         cls.port = _free_port()
         cls.started = threading.Event()
@@ -109,6 +112,14 @@ class BusyUiTests(unittest.TestCase):
             os.environ.pop("AUDIO_SEPARATOR_TOKEN", None)
         else:
             os.environ["AUDIO_SEPARATOR_TOKEN"] = cls._old_token
+        if cls._old_data is None:
+            os.environ.pop("AUDIO_SEPARATOR_DATA", None)
+        else:
+            os.environ["AUDIO_SEPARATOR_DATA"] = cls._old_data
+        try:
+            cls._tmpdir.cleanup()
+        except Exception:
+            pass
 
     def test_tabs_stay_clickable_during_fake_job(self):
         with type(self)._sync_playwright() as playwright:
